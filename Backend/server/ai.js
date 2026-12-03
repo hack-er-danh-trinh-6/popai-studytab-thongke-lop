@@ -192,6 +192,44 @@ export function parseAdviceContent(content) {
 const DEFAULT_AI_BASE_URL = "https://api.groq.com/openai/v1";
 const DEFAULT_AI_MODEL = "llama-3.1-8b-instant";
 
+export async function checkAiConnection() {
+  const baseUrl = (process.env.AI_API_URL || DEFAULT_AI_BASE_URL).replace(/\/+$/, "");
+  const apiKey = process.env.AI_API_KEY;
+  const model = process.env.AI_MODEL || DEFAULT_AI_MODEL;
+  if (!baseUrl || !apiKey) throw aiError("AI_API_KEY chưa được cấu hình.", 503, "ai_not_configured");
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    let response;
+    try {
+      response = await fetch(`${baseUrl}/chat/completions`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ model, messages: [{ role: "user", content: "Reply with OK." }], max_tokens: 4, temperature: 0 }),
+        signal: controller.signal
+      });
+    } catch (error) {
+      if (error?.name === "AbortError") throw aiError("Kiểm tra AI quá thời gian chờ.", 504, "ai_timeout");
+      throw aiError("Không kết nối được nhà cung cấp AI.", 503, "ai_unreachable");
+    }
+    const payload = await response.json().catch(() => null);
+    if (!response.ok || payload?.error) {
+      const status = response.status === 429 || response.status >= 500 ? 503 : 502;
+      throw aiError("Nhà cung cấp AI từ chối yêu cầu kiểm tra.", status, `ai_upstream_${response.status}`);
+    }
+    if (typeof payload?.choices?.[0]?.message?.content !== "string") {
+      throw aiError("Nhà cung cấp AI không trả nội dung hợp lệ.", 502, "ai_empty_response");
+    }
+    return { status: "ok", provider: new URL(baseUrl).hostname, model };
+  } catch (error) {
+    if (error?.name === "AbortError") throw aiError("Kiểm tra AI quá thời gian chờ.", 504, "ai_timeout");
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 export async function requestAdvice({ prompt, history = [], reflection = "", activity = null, mode = "advice" }) {
   // Khóa API chỉ đọc từ biến môi trường runtime, không ghi cứng trong source.
   const baseUrl = (process.env.AI_API_URL || DEFAULT_AI_BASE_URL).replace(/\/+$/, "");

@@ -9,6 +9,7 @@ import { loadSettings, saveSettings, schoolTimeZone, sendDailyTimetable } from "
 import { parseRange, parseUserListQuery } from "../statsDomain.js";
 import dbAdminRoutes from "./dbadmin.js";
 import { listUsers, loadOverview, loadSurveyOverview, loadUserDetail } from "../statsService.js";
+import { checkAiConnection } from "../ai.js";
 
 // API của trang admin hệ thống (/sysadmin). Tách hoàn toàn khỏi API giáo viên: mật khẩu riêng SYSTEM_ADMIN_PASSWORD.
 const router = Router();
@@ -29,6 +30,13 @@ const sendLimiter = rateLimit({
   standardHeaders: "draft-7",
   legacyHeaders: false,
   message: { message: "Bạn đã gửi quá nhiều thông báo trong một giờ. Vui lòng thử lại sau." }
+});
+const aiCheckLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 5,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  message: { message: "Đã kiểm tra AI quá nhiều lần. Vui lòng đợi một phút." }
 });
 
 router.post("/login", loginLimiter, (req, res) => {
@@ -52,6 +60,19 @@ function requireAdmin(req, res, next) {
   return next();
 }
 router.use(requireAdmin);
+router.post("/ai/check", aiCheckLimiter, async (_req, res) => {
+  try {
+    const result = await checkAiConnection();
+    return res.json({ ...result, checkedAt: new Date().toISOString() });
+  } catch (error) {
+    console.error("ai_connection_check_failed", { code: error?.code ?? "ai_check_failed" });
+    return res.status(Number.isInteger(error?.status) ? error.status : 503).json({
+      status: "error",
+      code: error?.code ?? "ai_check_failed",
+      message: error?.message ?? "Không kiểm tra được dịch vụ AI."
+    });
+  }
+});
 // Quản lý dữ liệu database (xem/thêm/sửa/xóa) cho mọi bảng trong schema public.
 router.use("/db", dbAdminRoutes);
 

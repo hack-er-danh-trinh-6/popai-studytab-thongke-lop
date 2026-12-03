@@ -23,6 +23,8 @@ Aiven xác nhận `sslmode=require` bật mã hóa TLS nhưng không xác minh c
 
 Các đường dẫn trên được ghép với prefix `/api/mobile/v1`. Tư vấn AI gọi `POST {AI_API_URL}/chat/completions` với `AI_API_KEY` (bắt buộc, đặt trong biến môi trường server). `AI_API_URL` mặc định `https://api.groq.com/openai/v1`, `AI_MODEL` mặc định `llama-3.1-8b-instant`; không cần API key riêng trong app. Phần tổng hợp tiến độ nhận `endDate` (`dd/MM/yyyy`) và `timeZone` dạng IANA từ thiết bị để thống nhất ngày lịch.
 
+Khi tiến trình backend khởi động/redeploy, nếu đã có `AI_API_KEY`, server tự gửi một yêu cầu kiểm tra ngắn đến nhà cung cấp AI và ghi `ai_startup_check_ok` hoặc `ai_startup_check_failed` vào log (không ghi key). Sau khi thay đổi Environment trên Render, cần redeploy/restart để chạy lại kiểm tra. Có thể chạy thủ công bằng `POST /api/admin/v1/ai/check` với `Authorization: Bearer <SYSTEM_ADMIN_TOKEN>`; token lấy từ `POST /api/admin/v1/login`. Thành công trả `{ "status": "ok", "provider": "api.groq.com", "model": "llama-3.1-8b-instant", "checkedAt": "..." }`; thất bại trả mã lỗi đã lọc, không trả thông tin bí mật từ Groq. Endpoint giới hạn 5 lần/phút.
+
 ## POP-AI (`POST /ai/advice`)
 
 Yêu cầu: `{ "prompt": string (≤ 2000 ký tự), "includeReflection": boolean, "reflectionDate": "dd/MM/yyyy", "timeZone": "IANA" }`. Phản hồi: `{ "adviceText": string, "actionableSteps": string[], "reflectionUsed": boolean }`.

@@ -4,6 +4,7 @@ import {
   HOMEWORK_SYSTEM_PROMPT,
   SYSTEM_PROMPT,
   buildMessages,
+  checkAiConnection,
   buildReflectionContext,
   cleanSteps,
   extractJsonObject,
@@ -47,6 +48,34 @@ function withEnv(fn) {
 }
 
 const okResponse = (content) => ({ ok: true, status: 200, json: async () => ({ choices: [{ message: { content } }] }) });
+
+test("checkAiConnection gọi endpoint tương thích OpenAI và trả metadata không chứa secret", withEnv(async () => {
+  let captured;
+  const restore = mockFetch(async (url, options) => {
+    captured = { url, options, body: JSON.parse(options.body) };
+    return okResponse("OK");
+  });
+  try {
+    const result = await checkAiConnection();
+    assert.equal(captured.url, "http://upstream.test/api/v1/chat/completions");
+    assert.equal(captured.options.headers.Authorization, "Bearer secret-key");
+    assert.equal(captured.body.model, "llama-3.1-8b-instant");
+    assert.equal(captured.body.max_tokens, 4);
+    assert.deepEqual(result, { status: "ok", provider: "upstream.test", model: "llama-3.1-8b-instant" });
+    assert.ok(!JSON.stringify(result).includes("secret-key"));
+  } finally { restore(); }
+}));
+
+test("checkAiConnection ánh xạ lỗi upstream mà không lộ payload nhà cung cấp", withEnv(async () => {
+  const restore = mockFetch(async () => ({ ok: false, status: 401, json: async () => ({ error: { message: "private details" } }) }));
+  try {
+    await assert.rejects(checkAiConnection(), (error) => {
+      assert.equal(error.code, "ai_upstream_401");
+      assert.ok(!error.message.includes("private details"));
+      return true;
+    });
+  } finally { restore(); }
+}));
 
 test("extractJsonObject đọc được JSON thuần, JSON bọc ```json và JSON có lời dẫn", () => {
   const json = '{"adviceText":"ok","actionableSteps":["a"]}';

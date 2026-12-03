@@ -11,6 +11,7 @@ import adminbotRoutes from "./routes/adminbot.js";
 import updateAppRoutes from "./routes/updateapp.js";
 import { startTimetableScheduler } from "./timetableService.js";
 import { startKeepAlive } from "./keepAlive.js";
+import { checkAiConnection } from "./ai.js";
 
 const app = express();
 const port = Number(process.env.PORT || 3000);
@@ -159,6 +160,13 @@ app.use((error, req, res, _next) => {
 const server = app.listen(port, "0.0.0.0", () => {
   console.log(`POP AI API listening on port ${port}`);
   stopKeepAlive = startKeepAlive();
+  if (!process.env.AI_API_KEY) {
+    console.warn("ai_startup_check_skipped", { code: "ai_not_configured" });
+    return;
+  }
+  checkAiConnection()
+    .then((result) => console.log("ai_startup_check_ok", result))
+    .catch((error) => console.error("ai_startup_check_failed", { code: error?.code ?? "ai_check_failed" }));
 });
 
 runMigrations()
