@@ -1,6 +1,6 @@
 # POP AI API
 
-Backend REST cho ứng dụng Android POP AI. API giữ các đường dẫn `api/mobile/v1` của ứng dụng, lưu dữ liệu vào PostgreSQL Aiven và gọi API AI tương thích OpenAI (`https://literouter.fun/api/v1`) cho POP-AI. `DATABASE_URL` chỉ được đọc từ secret runtime phía server; không ghi secret vào APK hoặc log.
+Backend REST cho ứng dụng Android POP AI. API giữ các đường dẫn `api/mobile/v1` của ứng dụng, lưu dữ liệu vào PostgreSQL Aiven và gọi API AI Groq tương thích OpenAI (`https://api.groq.com/openai/v1`) cho POP-AI. `DATABASE_URL` chỉ được đọc từ secret runtime phía server; không ghi secret vào APK hoặc log.
 
 ## Chạy trong Manus Preview
 
@@ -21,7 +21,7 @@ Aiven xác nhận `sslmode=require` bật mã hóa TLS nhưng không xác minh c
 - `POST /ai/advice`
 - `POST /ai/homework`
 
-Các đường dẫn trên được ghép với prefix `/api/mobile/v1`. Tư vấn AI gọi `POST {AI_API_URL}/chat/completions` với `AI_API_KEY` (bắt buộc, đặt trong biến môi trường server). `AI_API_URL` mặc định `https://literouter.fun/api/v1`, `AI_MODEL` mặc định `gemini-3.8-flash`; không cần API key riêng trong app. Phần tổng hợp tiến độ nhận `endDate` (`dd/MM/yyyy`) và `timeZone` dạng IANA từ thiết bị để thống nhất ngày lịch.
+Các đường dẫn trên được ghép với prefix `/api/mobile/v1`. Tư vấn AI gọi `POST {AI_API_URL}/chat/completions` với `AI_API_KEY` (bắt buộc, đặt trong biến môi trường server). `AI_API_URL` mặc định `https://api.groq.com/openai/v1`, `AI_MODEL` mặc định `llama-3.1-8b-instant`; không cần API key riêng trong app. Phần tổng hợp tiến độ nhận `endDate` (`dd/MM/yyyy`) và `timeZone` dạng IANA từ thiết bị để thống nhất ngày lịch.
 
 ## POP-AI (`POST /ai/advice`)
 

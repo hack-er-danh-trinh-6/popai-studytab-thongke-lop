@@ -189,8 +189,8 @@ export function parseAdviceContent(content) {
   return { adviceText: plain.slice(0, MAX_ADVICE_LENGTH), actionableSteps: [] };
 }
 
-const DEFAULT_AI_BASE_URL = "https://literouter.fun/api/v1";
-const DEFAULT_AI_MODEL = "gemini-3.8-flash";
+const DEFAULT_AI_BASE_URL = "https://api.groq.com/openai/v1";
+const DEFAULT_AI_MODEL = "llama-3.1-8b-instant";
 
 export async function requestAdvice({ prompt, history = [], reflection = "", activity = null, mode = "advice" }) {
   // Khóa API chỉ đọc từ biến môi trường runtime, không ghi cứng trong source.

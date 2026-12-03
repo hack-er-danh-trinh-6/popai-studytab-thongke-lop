@@ -187,12 +187,12 @@ test("requestAdvice trả kết quả khi AI bọc JSON trong khối mã", withE
     assert.equal(captured.url, "http://upstream.test/api/v1/chat/completions");
     assert.equal(captured.options.headers.Authorization, "Bearer secret-key");
     const sent = JSON.parse(captured.options.body);
-    assert.equal(sent.model, "gemini-3.8-flash");
+    assert.equal(sent.model, "llama-3.1-8b-instant");
     assert.match(sent.messages[1].content, /100 phút/);
   } finally { restore(); }
 }));
 
-test("requestAdvice gửi model theo AI_MODEL khi được cấu hình (mặc định gemini-3.8-flash)", withEnv(async () => {
+test("requestAdvice gửi model theo AI_MODEL khi được cấu hình (mặc định llama-3.1-8b-instant)", withEnv(async () => {
   process.env.AI_MODEL = "pop-model";
   let sent;
   const restore = mockFetch(async (_url, options) => { sent = JSON.parse(options.body); return okResponse('{"adviceText":"a","actionableSteps":[]}'); });
