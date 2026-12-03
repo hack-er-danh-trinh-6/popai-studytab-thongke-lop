@@ -65,10 +65,17 @@ router.post("/ai/check", aiCheckLimiter, async (_req, res) => {
     const result = await checkAiConnection();
     return res.json({ ...result, checkedAt: new Date().toISOString() });
   } catch (error) {
-    console.error("ai_connection_check_failed", { code: error?.code ?? "ai_check_failed" });
+    const diagnostic = {
+      code: error?.code ?? "ai_check_failed",
+      provider: error?.aiProvider ?? "unknown",
+      model: error?.aiModel ?? "unknown",
+      providerCode: error?.providerCode ?? null,
+      providerMessage: error?.providerMessage ?? null
+    };
+    console.error("ai_connection_check_failed", diagnostic);
     return res.status(Number.isInteger(error?.status) ? error.status : 503).json({
       status: "error",
-      code: error?.code ?? "ai_check_failed",
+      ...diagnostic,
       message: error?.message ?? "Không kiểm tra được dịch vụ AI."
     });
   }

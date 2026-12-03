@@ -166,7 +166,13 @@ const server = app.listen(port, "0.0.0.0", () => {
   }
   checkAiConnection()
     .then((result) => console.log("ai_startup_check_ok", result))
-    .catch((error) => console.error("ai_startup_check_failed", { code: error?.code ?? "ai_check_failed" }));
+    .catch((error) => console.error("ai_startup_check_failed", {
+      code: error?.code ?? "ai_check_failed",
+      provider: error?.aiProvider ?? "unknown",
+      model: error?.aiModel ?? "unknown",
+      providerCode: error?.providerCode ?? null,
+      providerMessage: error?.providerMessage ?? null
+    }));
 });
 
 runMigrations()

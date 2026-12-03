@@ -216,7 +216,20 @@ export async function checkAiConnection() {
     const payload = await response.json().catch(() => null);
     if (!response.ok || payload?.error) {
       const status = response.status === 429 || response.status >= 500 ? 503 : 502;
-      throw aiError("Nhà cung cấp AI từ chối yêu cầu kiểm tra.", status, `ai_upstream_${response.status}`);
+      const error = aiError("Nhà cung cấp AI từ chối yêu cầu kiểm tra.", status, `ai_upstream_${response.status}`);
+      const upstreamError = payload?.error;
+      error.aiProvider = new URL(baseUrl).hostname;
+      error.aiModel = model;
+      error.providerCode = typeof upstreamError?.code === "string" || typeof upstreamError?.code === "number"
+        ? String(upstreamError.code).slice(0, 80)
+        : null;
+      error.providerMessage = typeof upstreamError?.message === "string"
+        ? upstreamError.message
+          .replaceAll(apiKey, "[redacted]")
+          .replace(/Bearer\s+\S+/gi, "Bearer [redacted]")
+          .slice(0, 300)
+        : null;
+      throw error;
     }
     if (typeof payload?.choices?.[0]?.message?.content !== "string") {
       throw aiError("Nhà cung cấp AI không trả nội dung hợp lệ.", 502, "ai_empty_response");
@@ -224,6 +237,10 @@ export async function checkAiConnection() {
     return { status: "ok", provider: new URL(baseUrl).hostname, model };
   } catch (error) {
     if (error?.name === "AbortError") throw aiError("Kiểm tra AI quá thời gian chờ.", 504, "ai_timeout");
+    if (!error.aiProvider) {
+      try { error.aiProvider = new URL(baseUrl).hostname; } catch { error.aiProvider = "invalid-url"; }
+    }
+    if (!error.aiModel) error.aiModel = model;
     throw error;
   } finally {
     clearTimeout(timeout);

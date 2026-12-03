@@ -66,12 +66,21 @@ test("checkAiConnection gọi endpoint tương thích OpenAI và trả metadata 
   } finally { restore(); }
 }));
 
-test("checkAiConnection ánh xạ lỗi upstream mà không lộ payload nhà cung cấp", withEnv(async () => {
-  const restore = mockFetch(async () => ({ ok: false, status: 401, json: async () => ({ error: { message: "private details" } }) }));
+test("checkAiConnection giữ diagnostic hữu ích nhưng khử key và bearer token", withEnv(async () => {
+  const restore = mockFetch(async () => ({
+    ok: false,
+    status: 403,
+    json: async () => ({ error: { code: "forbidden", message: "access denied for secret-key; Bearer provider-secret" } })
+  }));
   try {
     await assert.rejects(checkAiConnection(), (error) => {
-      assert.equal(error.code, "ai_upstream_401");
-      assert.ok(!error.message.includes("private details"));
+      assert.equal(error.code, "ai_upstream_403");
+      assert.equal(error.aiProvider, "upstream.test");
+      assert.equal(error.aiModel, "openrouter/free");
+      assert.equal(error.providerCode, "forbidden");
+      assert.ok(error.providerMessage.includes("access denied"));
+      assert.ok(!error.providerMessage.includes("secret-key"));
+      assert.ok(!error.providerMessage.includes("provider-secret"));
       return true;
     });
   } finally { restore(); }
