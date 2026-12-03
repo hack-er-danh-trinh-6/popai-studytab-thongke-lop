@@ -189,8 +189,8 @@ export function parseAdviceContent(content) {
   return { adviceText: plain.slice(0, MAX_ADVICE_LENGTH), actionableSteps: [] };
 }
 
-const DEFAULT_AI_BASE_URL = "https://api.groq.com/openai/v1";
-const DEFAULT_AI_MODEL = "llama-3.1-8b-instant";
+const DEFAULT_AI_BASE_URL = "https://openrouter.ai/api/v1";
+const DEFAULT_AI_MODEL = "openrouter/free";
 
 export async function checkAiConnection() {
   const baseUrl = (process.env.AI_API_URL || DEFAULT_AI_BASE_URL).replace(/\/+$/, "");

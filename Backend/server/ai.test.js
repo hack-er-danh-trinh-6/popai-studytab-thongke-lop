@@ -59,9 +59,9 @@ test("checkAiConnection gọi endpoint tương thích OpenAI và trả metadata 
     const result = await checkAiConnection();
     assert.equal(captured.url, "http://upstream.test/api/v1/chat/completions");
     assert.equal(captured.options.headers.Authorization, "Bearer secret-key");
-    assert.equal(captured.body.model, "llama-3.1-8b-instant");
+    assert.equal(captured.body.model, "openrouter/free");
     assert.equal(captured.body.max_tokens, 4);
-    assert.deepEqual(result, { status: "ok", provider: "upstream.test", model: "llama-3.1-8b-instant" });
+    assert.deepEqual(result, { status: "ok", provider: "upstream.test", model: "openrouter/free" });
     assert.ok(!JSON.stringify(result).includes("secret-key"));
   } finally { restore(); }
 }));
@@ -216,12 +216,12 @@ test("requestAdvice trả kết quả khi AI bọc JSON trong khối mã", withE
     assert.equal(captured.url, "http://upstream.test/api/v1/chat/completions");
     assert.equal(captured.options.headers.Authorization, "Bearer secret-key");
     const sent = JSON.parse(captured.options.body);
-    assert.equal(sent.model, "llama-3.1-8b-instant");
+    assert.equal(sent.model, "openrouter/free");
     assert.match(sent.messages[1].content, /100 phút/);
   } finally { restore(); }
 }));
 
-test("requestAdvice gửi model theo AI_MODEL khi được cấu hình (mặc định llama-3.1-8b-instant)", withEnv(async () => {
+test("requestAdvice gửi model theo AI_MODEL khi được cấu hình (mặc định openrouter/free)", withEnv(async () => {
   process.env.AI_MODEL = "pop-model";
   let sent;
   const restore = mockFetch(async (_url, options) => { sent = JSON.parse(options.body); return okResponse('{"adviceText":"a","actionableSteps":[]}'); });
