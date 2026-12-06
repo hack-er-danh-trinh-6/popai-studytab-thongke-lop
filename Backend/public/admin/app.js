@@ -258,6 +258,20 @@ async function loadTab() {
   renderDashboard();
 }
 
+async function removeParentLinks(student) {
+  const klass = currentClass();
+  if (!klass) return;
+  if (!window.confirm(`Gỡ liên kết phụ huynh của ${student.fullName}? Phụ huynh sẽ không xem được số liệu của em nữa cho đến khi em tạo mã liên kết mới.`)) return;
+  try {
+    await api(`/classes/${klass.id}/students/${student.userId}/parent-links`, { method: "DELETE" });
+    toast("Đã gỡ liên kết phụ huynh.");
+    await loadTab();
+  } catch (e) {
+    if (handleFatal(e)) return;
+    toast(e.message, true);
+  }
+}
+
 async function loadStudentDetail(userId, rerender = true) {
   const klass = currentClass();
   try {
@@ -603,11 +617,15 @@ function renderStudents(klass) {
   if (!data) return h("div", { class: "empty", text: "Đang tải…" });
   const intro = h("div", { class: "row", style: "margin-top:.75rem; justify-content: space-between" },
     h("p", { class: "muted small", style: "margin:0", text: "Chỉ hiển thị phiên tập trung từ lúc học sinh được duyệt vào lớp." }), period);
+  const inactiveCount = data.totals?.inactiveStudents || 0;
+  const inactiveNote = inactiveCount > 0
+    ? h("p", { class: "pill warn", style: "margin:.5rem 0", text: `${inactiveCount} học sinh không mở app từ ${data.inactiveThresholdDays} ngày trở lên (có thể đã gỡ app hoặc tắt thông báo). Hãy hỏi thăm các em.` })
+    : null;
   if (data.students.length === 0) {
     return h("div", {}, intro, h("div", { class: "empty", text: "Lớp chưa có học sinh nào được duyệt." }));
   }
   const table = h("div", { class: "table-wrap" }, h("table", {},
-    h("thead", {}, h("tr", {}, ["Học sinh", "Phút tập trung", "Phiên hoàn thành", "Ngày hoạt động", "Lần bị ngắt", "Tự đánh giá TB", "Hoạt động gần nhất"].map((t) => h("th", { text: t })))),
+    h("thead", {}, h("tr", {}, ["Học sinh", "Phút tập trung", "Phiên hoàn thành", "Ngày hoạt động", "Lần bị ngắt", "Tự đánh giá TB", "Hoạt động gần nhất", "Lần cuối mở app", "Phụ huynh"].map((t) => h("th", { text: t })))),
     h("tbody", {}, data.students.map((s) => h("tr", {
       class: `clickable${s.userId === state.selectedStudentId ? " selected" : ""}`, tabindex: 0,
       onclick: () => loadStudentDetail(s.userId),
@@ -619,8 +637,17 @@ function renderStudents(klass) {
     h("td", { text: `${s.activeDays}/${data.days}` }),
     h("td", { text: String(s.interruptions) }),
     h("td", { text: s.avgRating ? `${s.avgRating}/5` : "—" }),
-    h("td", {}, s.totalSessions === 0 ? h("span", { class: "pill warn", text: "Chưa có" }) : h("span", { text: timeAgo(s.lastActivity) })))))));
-  return h("div", {}, intro, table, state.studentDetail ? renderStudentDetail(klass) : h("p", { class: "muted small", text: "Chọn một học sinh để xem chi tiết." }));
+    h("td", {}, s.totalSessions === 0 ? h("span", { class: "pill warn", text: "Chưa có" }) : h("span", { text: timeAgo(s.lastActivity) })),
+    h("td", {}, s.presence === "never"
+      ? h("span", { class: "muted small", text: "Chưa ghi nhận" })
+      : s.presence === "inactive"
+        ? h("span", { class: "pill warn", title: fmtDateTime(s.lastSeenAt), text: `Không mở app ${s.inactiveDays} ngày` })
+        : h("span", { title: fmtDateTime(s.lastSeenAt), text: timeAgo(s.lastSeenAt) })),
+    h("td", {}, s.parentLinks > 0
+      ? h("span", {}, h("span", { class: "pill ok", text: `${s.parentLinks} đã liên kết` }), " ",
+        h("button", { class: "link", type: "button", text: "Gỡ", onclick: (e) => { e.stopPropagation(); removeParentLinks(s); } }))
+      : h("span", { class: "muted small", text: "Chưa có" })))))));
+  return h("div", {}, intro, inactiveNote, table, state.studentDetail ? renderStudentDetail(klass) : h("p", { class: "muted small", text: "Chọn một học sinh để xem chi tiết." }));
 }
 
 function renderStudentDetail(klass) {

@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { pool, query } from "./db.js";
+import { shouldTouchLastSeen } from "./presenceDomain.js";
 
 const ACCESS_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const REFRESH_TTL_MS = 90 * 24 * 60 * 60 * 1000;
@@ -71,7 +72,7 @@ export async function requireAuth(req, res, next) {
     const match = /^Bearer\s+([A-Za-z0-9_-]{40,})$/i.exec(header);
     if (!match) return res.status(401).json({ message: "Vui lòng đăng nhập để tiếp tục." });
     const result = await query(
-      `SELECT u.id, u.email, u.full_name, u.role
+      `SELECT u.id, u.email, u.full_name, u.role, u.last_seen_at
          FROM pop_sessions s
          JOIN pop_users u ON u.id = s.user_id
         WHERE s.access_token_hash = $1
@@ -84,6 +85,10 @@ export async function requireAuth(req, res, next) {
     }
     req.user = result.rows[0];
     req.accessTokenHash = hashToken(match[1]);
+    if (shouldTouchLastSeen(req.user.last_seen_at)) {
+      // Không chặn request: lỗi ghi last_seen_at không được làm hỏng API.
+      query("UPDATE pop_users SET last_seen_at = NOW() WHERE id = $1", [req.user.id]).catch(() => {});
+    }
     return next();
   } catch (error) {
     return next(error);
@@ -102,6 +107,13 @@ export function toUserDto(user) {
 export function requireTeacher(req, res, next) {
   if (req.user?.role !== "TEACHER") {
     return res.status(403).json({ message: "Chỉ tài khoản giáo viên mới dùng được chức năng này." });
+  }
+  return next();
+}
+
+export function requireParent(req, res, next) {
+  if (req.user?.role !== "PARENT") {
+    return res.status(403).json({ message: "Chỉ tài khoản phụ huynh mới dùng được chức năng này." });
   }
   return next();
 }

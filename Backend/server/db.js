@@ -39,7 +39,9 @@ const MIGRATIONS = [
   { version: "007_app_update_notifications", file: "./migrations/007_app_update_notifications.sql" },
   { version: "008_app_usage", file: "./migrations/008_app_usage.sql" },
   { version: "009_admin_audit_log", file: "./migrations/009_admin_audit_log.sql" },
-  { version: "010_app_update_files", file: "./migrations/010_app_update_files.sql" }
+  { version: "010_app_update_files", file: "./migrations/010_app_update_files.sql" },
+  { version: "011_last_seen", file: "./migrations/011_last_seen.sql" },
+  { version: "012_parent_links", file: "./migrations/012_parent_links.sql" }
 ];
 
 export async function runMigrations() {

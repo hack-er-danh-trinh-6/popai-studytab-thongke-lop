@@ -13,6 +13,7 @@ import {
   attentionList, fillHours, fillRatings, levelDistribution, summarize, topStudents
 } from "../classAnalyticsDomain.js";
 import { fillUsageDays, rankByUsage, summarizeUsage } from "../usageDomain.js";
+import { inactiveThresholdDays, presenceStatus } from "../presenceDomain.js";
 
 const router = Router();
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -377,6 +378,8 @@ router.get("/classes/:classId/students", ...teacherOnly, async (req, res, next) 
     if (days === null) return res.status(400).json({ message: "days phải nằm trong khoảng từ 1 đến 90." });
     const timeZone = validateTimeZone(req.query.timeZone);
     if (timeZone === null) return res.status(400).json({ message: "timeZone không hợp lệ." });
+    const inactiveDays = inactiveThresholdDays();
+    const now = Date.now();
     const result = await query(
       `SELECT u.id, u.full_name, u.email, m.decided_at AS joined_at,
               COALESCE(SUM(f.actual_minutes) FILTER (WHERE f.status = 'COMPLETED'), 0)::int AS focus_minutes,
@@ -385,7 +388,9 @@ router.get("/classes/:classId/students", ...teacherOnly, async (req, res, next) 
               COALESCE(SUM(f.interruption_count), 0)::int AS interruptions,
               COALESCE(AVG(f.self_rating) FILTER (WHERE f.self_rating > 0), 0)::numeric AS avg_rating,
               COUNT(DISTINCT (f.created_at AT TIME ZONE $3)::date)::int AS active_days,
-              MAX(f.created_at) AS last_activity
+              MAX(f.created_at) AS last_activity,
+              u.last_seen_at,
+              (SELECT COUNT(*) FROM pop_parent_links pl WHERE pl.student_id = u.id AND pl.revoked_at IS NULL)::int AS parent_links
          FROM pop_class_members m
          JOIN pop_users u ON u.id = m.user_id
          LEFT JOIN pop_focus_sessions f
@@ -408,7 +413,11 @@ router.get("/classes/:classId/students", ...teacherOnly, async (req, res, next) 
       interruptions: row.interruptions,
       avgRating: Number(Number(row.avg_rating).toFixed(1)),
       activeDays: row.active_days,
-      lastActivity: row.last_activity ? row.last_activity.toISOString() : null
+      lastActivity: row.last_activity ? row.last_activity.toISOString() : null,
+      lastSeenAt: row.last_seen_at ? row.last_seen_at.toISOString() : null,
+      parentLinks: row.parent_links,
+      presence: presenceStatus(row.last_seen_at, now, inactiveDays).status,
+      inactiveDays: presenceStatus(row.last_seen_at, now, inactiveDays).inactiveDays
     }));
     const totals = students.reduce((sum, s) => ({
       focusMinutes: sum.focusMinutes + s.focusMinutes,
@@ -416,7 +425,8 @@ router.get("/classes/:classId/students", ...teacherOnly, async (req, res, next) 
       interruptions: sum.interruptions + s.interruptions,
       activeStudents: sum.activeStudents + (s.totalSessions > 0 ? 1 : 0)
     }), { focusMinutes: 0, completedSessions: 0, interruptions: 0, activeStudents: 0 });
-    return res.json({ days, class: { id: klass.id, name: klass.name, schoolName: klass.school_name }, totals, students });
+    totals.inactiveStudents = students.filter((s) => s.presence === "inactive").length;
+    return res.json({ days, inactiveThresholdDays: inactiveDays, class: { id: klass.id, name: klass.name, schoolName: klass.school_name }, totals, students });
   } catch (error) {
     return next(error);
   }
@@ -709,6 +719,28 @@ router.delete("/classes/:classId/students/:userId", ...teacherOnly, async (req, 
     );
     if (removed.rowCount === 0) return res.status(404).json({ message: "Không tìm thấy học sinh trong lớp." });
     return res.status(204).end();
+  } catch (error) {
+    return next(error);
+  }
+});
+
+// Giáo viên gỡ mọi liên kết phụ huynh của một học sinh trong lớp mình phụ trách (ví dụ khi có tranh chấp hoặc liên kết nhầm).
+router.delete("/classes/:classId/students/:userId/parent-links", ...teacherOnly, async (req, res, next) => {
+  try {
+    const klass = await loadOwnedClass(req, res);
+    if (!klass) return;
+    if (!isUuid(req.params.userId)) return res.status(404).json({ message: "Không tìm thấy học sinh trong lớp." });
+    const member = await query(
+      "SELECT 1 FROM pop_class_members WHERE class_id = $1 AND user_id = $2 AND status = 'APPROVED'",
+      [klass.id, req.params.userId]
+    );
+    if (member.rowCount !== 1) return res.status(404).json({ message: "Không tìm thấy học sinh trong lớp." });
+    const revoked = await query(
+      `UPDATE pop_parent_links SET revoked_at = NOW(), revoked_by = $1
+        WHERE student_id = $2 AND revoked_at IS NULL`,
+      [req.user.id, req.params.userId]
+    );
+    return res.json({ revoked: revoked.rowCount });
   } catch (error) {
     return next(error);
   }

@@ -9,6 +9,8 @@ import teacherRoutes from "./routes/teacher.js";
 import sysadminRoutes from "./routes/sysadmin.js";
 import adminbotRoutes from "./routes/adminbot.js";
 import updateAppRoutes from "./routes/updateapp.js";
+import parentRoutes from "./routes/parent.js";
+import parentLinkRoutes from "./routes/parentLink.js";
 import { startTimetableScheduler } from "./timetableService.js";
 import { startKeepAlive } from "./keepAlive.js";
 import { checkAiConnection } from "./ai.js";
@@ -21,6 +23,7 @@ const adminDir = fileURLToPath(new URL("../public/admin", import.meta.url));
 const sysadminDir = fileURLToPath(new URL("../public/sysadmin", import.meta.url));
 const adminbotDir = fileURLToPath(new URL("../public/adminbot", import.meta.url));
 const updateAppDir = fileURLToPath(new URL("../public/updateapp", import.meta.url));
+const parentDir = fileURLToPath(new URL("../public/parent", import.meta.url));
 const appUpdateUploadDir = fileURLToPath(new URL("../media/app-updates", import.meta.url));
 const MAX_APK_SIZE = 200 * 1024 * 1024; // 200 MB, cùng giới hạn với multer ở routes/updateapp.js
 let stopScheduler = () => {};
@@ -115,6 +118,17 @@ app.use("/updateapp", (_req, res, next) => {
   next();
 }, express.static(updateAppDir, { index: "index.html", dotfiles: "ignore" }));
 
+// Trang phụ huynh: xem số liệu tổng hợp của con sau khi liên kết bằng mã do học sinh tạo.
+app.use("/parent", (_req, res, next) => {
+  res.setHeader(
+    "Content-Security-Policy",
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; " +
+    "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+  );
+  res.setHeader("Referrer-Policy", "no-referrer");
+  next();
+}, express.static(parentDir, { index: "index.html", dotfiles: "ignore" }));
+
 const requireSchema = (_req, res, next) => {
   if (!schemaReady) return res.status(503).json({ message: "Máy chủ đang khởi động. Vui lòng thử lại." });
   return next();
@@ -124,11 +138,14 @@ app.use("/api/teacher/v1", requireSchema);
 app.use("/api/admin/v1", requireSchema);
 app.use("/api/adminbot/v1", requireSchema);
 app.use("/api/updateapp/v1", requireSchema);
+app.use("/api/parent/v1", requireSchema);
 app.use("/api/mobile/v1/auth", authRoutes);
 app.use("/api/teacher/v1", teacherRoutes);
 app.use("/api/admin/v1", sysadminRoutes);
 app.use("/api/adminbot/v1", adminbotRoutes);
 app.use("/api/updateapp/v1", updateAppRoutes);
+app.use("/api/parent/v1", parentRoutes);
+app.use("/api/mobile/v1", parentLinkRoutes);
 app.use("/api/mobile/v1", classroomRoutes);
 app.use("/api/mobile/v1", popRoutes);
 app.use((_req, res) => res.status(404).json({ message: "Không tìm thấy API." }));

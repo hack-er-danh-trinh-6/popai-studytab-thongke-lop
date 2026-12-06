@@ -131,3 +131,22 @@ Migration `007_app_update_notifications.sql` cho phép thông báo không thuộ
 - Liên kết mở khi nhấn thông báo mặc định `https://apphub-pop.onrender.com`; đổi bằng biến môi trường `APP_HUB_URL` (chỉ nhận `https://`). Liên kết do server quyết định, không nhận từ trình duyệt.
 - App Android: `GET /notifications` và `/notifications/deliver` trả thêm `linkUrl`; nhấn thông báo điện thoại (hoặc nút "Mở App Hub để cập nhật" trong hộp thư) sẽ mở trình duyệt tới liên kết đó.
 - Biến môi trường mới: `APP_UPDATE_UPLOAD_DIR` (tuỳ chọn, mặc định `media/app-updates`) thư mục lưu file APK tải lên.
+
+## Theo dõi học sinh lâu không mở app
+
+Mỗi request có đăng nhập cập nhật `pop_users.last_seen_at` (tối đa 1 lần/5 phút, migration `011_last_seen.sql`). Trang giáo viên hiện cột "Lần cuối mở app" và cảnh báo học sinh không mở app từ `INACTIVE_DAYS` ngày trở lên (mặc định 3, hợp lệ 1-60). Đây chỉ là tín hiệu gián tiếp: học sinh tắt mạng, hết pin hoặc đổi máy cũng trông giống như đã gỡ app. Cần thông báo rõ cho học sinh và phụ huynh rằng giáo viên xem được thông tin này.
+
+## Trang phụ huynh (`/parent`)
+
+Phụ huynh xem số liệu tổng hợp của con: phút tập trung, phiên hoàn thành, ngày có học, lần bị ngắt, thời gian TikTok/YouTube so với giới hạn con tự đặt, lần cuối mở app và thông báo gần đây của lớp. Không hiển thị nhật ký, chi tiết tự đánh giá hay trò chuyện với AI. Trang chỉ đọc.
+
+Liên kết cần sự đồng ý của học sinh (migration `012_parent_links.sql`):
+1. Học sinh gọi `POST /api/mobile/v1/parent-links/code` (cần token học sinh) và nhận `{ code: "ABCD-2345", expiresAt }`. Mã dùng một lần, hết hạn sau 10 phút, chỉ lưu dạng băm. Tạo mã mới sẽ xóa mã cũ chưa dùng.
+2. Phụ huynh đăng ký/đăng nhập tại `/parent`, nhập mã (`POST /api/parent/v1/links`). Giới hạn 10 lần thử mỗi 15 phút cho mỗi tài khoản; mỗi học sinh tối đa 5 phụ huynh, mỗi phụ huynh tối đa 10 học sinh.
+3. Học sinh xem danh sách phụ huynh đã liên kết bằng `GET /api/mobile/v1/parent-links` và hủy bằng `DELETE /api/mobile/v1/parent-links/:linkId`. Phụ huynh cũng tự hủy được (`DELETE /api/parent/v1/children/:studentId/link`). Bảng `pop_parent_links` lưu thời điểm liên kết và hủy (`created_at`, `revoked_at`, `revoked_by`).
+
+API phụ huynh (`/api/parent/v1`): `auth/register`, `auth/login`, `auth/me`, `auth/logout`, `links`, `children`, `children/:studentId/summary?days=7&timeZone=...` (days tối đa 30). Mọi truy vấn dữ liệu của con đều kiểm tra liên kết còn hiệu lực và trả 404 chung nếu không có quyền.
+
+Giáo viên gỡ được mọi liên kết phụ huynh của một học sinh trong lớp mình qua trang `/admin` (cột "Phụ huynh", nút "Gỡ") hoặc `DELETE /api/teacher/v1/classes/:classId/students/:userId/parent-links`.
+
+Android: màn "Phụ huynh" (thẻ trên màn Hôm nay) cho học sinh tạo mã, xem đếm ngược 10 phút, xem và hủy các phụ huynh đã liên kết.

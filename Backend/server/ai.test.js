@@ -317,3 +317,22 @@ test("requestAdvice homework gửi prompt gia sư và nhiệt độ thấp hơn"
     assert.equal(sent.temperature, 0.4);
   } finally { restore(); }
 }));
+
+test("parseAdviceContent chịu được JSON có xuống dòng thật trong chuỗi (không hiện JSON thô)", () => {
+  const raw = '{"adviceText": "Ý chính: dùng Δ.\n\nBước 1: tính Δ = b² - 4ac.", "actionableSteps": []}';
+  const result = parseAdviceContent(raw);
+  assert.equal(result.adviceText, "Ý chính: dùng Δ.\n\nBước 1: tính Δ = b² - 4ac.");
+  assert.deepEqual(result.actionableSteps, []);
+});
+
+test("parseAdviceContent cứu adviceText từ JSON bị cắt cụt", () => {
+  const raw = '{"adviceText": "Bước 1: tính Δ.\\nBước 2: xét dấu Δ.", "actionableSte';
+  const result = parseAdviceContent(raw);
+  assert.equal(result.adviceText, "Bước 1: tính Δ.\nBước 2: xét dấu Δ.");
+  assert.ok(!result.adviceText.includes("adviceText"));
+});
+
+test("HOMEWORK_SYSTEM_PROMPT yêu cầu tiếng Việt có dấu và bố cục từng bước", () => {
+  assert.match(HOMEWORK_SYSTEM_PROMPT, /đầy đủ dấu/);
+  assert.match(HOMEWORK_SYSTEM_PROMPT, /Bước 1:/);
+});
