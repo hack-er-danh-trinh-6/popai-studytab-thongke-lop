@@ -153,7 +153,7 @@ router.get("/status", async (_req, res, next) => {
         versionCode: row.versioncode,
         apkFileName: row.apkfilename,
         apkSize: row.apksize,
-        isActive: row.isactive,
+        isActive: row.is_active,
         createdAt: row.created_at.toISOString()
       }))
     });
@@ -266,7 +266,7 @@ router.get("/versions", async (_req, res, next) => {
         versionCode: row.versioncode,
         apkFileName: row.apkfilename,
         apkSize: row.apksize,
-        isActive: row.isactive,
+        isActive: row.is_active,
         createdAt: row.created_at.toISOString()
       }))
     });
