@@ -1,6 +1,13 @@
 "use strict";
 
 const API = "/api/teacher/v1";
+const WEEKDAYS = [2, 3, 4, 5, 6];
+const SESSIONS = [["MORNING", "Buổi sáng"], ["AFTERNOON", "Buổi chiều"]];
+const MAX_PERIODS = 5;
+const SUBJECT_SUGGESTIONS = [
+  "Toán", "Ngữ văn", "Tiếng Anh", "Vật lí", "Hóa học", "Sinh học", "Lịch sử", "Địa lí", "GDCD",
+  "Tin học", "Công nghệ", "Thể dục", "Âm nhạc", "Mĩ thuật", "Sinh hoạt lớp", "Hoạt động trải nghiệm"
+];
 const TIME_ZONE = (() => {
   try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Ho_Chi_Minh"; } catch { return "Asia/Ho_Chi_Minh"; }
 })();
@@ -19,6 +26,9 @@ const state = {
   classes: [],
   classId: store.get("pop_class"),
   tab: "requests",
+  timetableModel: null,
+  timetableDirty: false,
+  timetableError: null,
   days: 7,
   requests: [],
   students: null,
@@ -101,6 +111,7 @@ async function api(path, { method = "GET", body, gate = false, auth = true } = {
 
 function clearSession({ keepGate = false } = {}) {
   state.token = null; state.user = null; state.classes = []; state.students = null; state.analytics = null; state.surveyAnalytics = null; state.usage = null;
+  state.timetableModel = null; state.timetableDirty = false; state.timetableError = null;
   store.remove("pop_token");
   if (!keepGate) {
     state.gateToken = null; state.gateExpiresAt = 0;
@@ -219,6 +230,7 @@ async function loadDashboard() {
   if (!state.classes.some((c) => c.id === state.classId)) state.classId = state.classes[0]?.id ?? null;
   if (state.classId) store.set("pop_class", state.classId);
   state.students = null; state.analytics = null; state.studentDetail = null; state.selectedStudentId = null;
+  state.timetableModel = null; state.timetableDirty = false; state.timetableError = null;
   await loadTab();
 }
 
@@ -232,7 +244,18 @@ async function loadTab() {
   const klass = currentClass();
   if (klass) {
     try {
-      if (state.tab === "requests") state.requests = await api(`/classes/${klass.id}/requests`);
+      if (state.tab === "timetable") {
+        state.timetableError = null;
+        state.timetableModel = null;
+        try {
+          const data = await api(`/classes/${klass.id}/timetable`);
+          state.timetableModel = timetableModelFromEntries(data.entries);
+          state.timetableDirty = false;
+        } catch (error) {
+          state.timetableError = error.message;
+          throw error;
+        }
+      } else if (state.tab === "requests") state.requests = await api(`/classes/${klass.id}/requests`);
       else if (state.tab === "students") {
         state.students = await api(`/classes/${klass.id}/students?days=${state.days}&timeZone=${encodeURIComponent(TIME_ZONE)}`);
         if (state.selectedStudentId) await loadStudentDetail(state.selectedStudentId, false);
@@ -298,8 +321,13 @@ function renderDashboard() {
   const pendingTotal = state.classes.reduce((sum, c) => sum + c.pendingCount, 0);
 
   const select = h("select", { id: "class-select", "aria-label": "Chọn lớp", onchange: async (e) => {
+    if (state.tab === "timetable" && state.timetableDirty && !window.confirm("Thời khóa biểu đang sửa chưa được lưu. Bỏ thay đổi và chuyển lớp?")) {
+      e.target.value = state.classId || "";
+      return;
+    }
     state.classId = e.target.value; store.set("pop_class", state.classId);
     state.students = null; state.analytics = null; state.studentDetail = null; state.selectedStudentId = null;
+    state.timetableModel = null; state.timetableDirty = false; state.timetableError = null;
     await loadTab();
   } }, state.classes.map((c) => h("option", {
     value: c.id, selected: c.id === state.classId,
@@ -331,13 +359,15 @@ function renderDashboard() {
         totals ? stat(`${totals.activeStudents}/${klass.studentCount}`, "Học sinh có hoạt động") : null),
       h("div", { class: "card" },
         h("div", { class: "tabs", role: "tablist" },
+          tabButton("timetable", "Thời khoá biểu"),
           tabButton("requests", "Duyệt học sinh", klass.pendingCount),
           tabButton("analytics", "Thống kê lớp"),
           tabButton("usage", "TikTok & YouTube"),
           tabButton("survey", "Khảo sát"),
           tabButton("students", "Thói quen tập trung"),
           tabButton("notifications", "Thông báo")),
-        state.tab === "requests" ? renderRequests(klass)
+        state.tab === "timetable" ? renderTimetable(klass)
+          : state.tab === "requests" ? renderRequests(klass)
           : state.tab === "analytics" ? renderAnalytics(klass)
             : state.tab === "usage" ? renderUsage()
             : state.tab === "survey" ? renderSurveyAnalytics()
@@ -357,7 +387,13 @@ const stat = (num, label) => h("div", { class: "stat" }, h("div", { class: "num"
 function tabButton(id, label, badge) {
   return h("button", {
     type: "button", role: "tab", class: state.tab === id ? "active" : "", "aria-selected": state.tab === id,
-    onclick: async () => { state.tab = id; await loadTab(); }
+    onclick: async () => {
+      if (state.tab === id) return;
+      if (state.tab === "timetable" && state.timetableDirty && !window.confirm("Thời khóa biểu đang sửa chưa được lưu. Bỏ thay đổi và chuyển mục?")) return;
+      state.tab = id;
+      state.timetableDirty = false;
+      await loadTab();
+    }
   }, label, badge ? h("span", { class: "badge", text: String(badge) }) : null);
 }
 
@@ -736,6 +772,130 @@ function renderNotifications(klass) {
       h("div", { style: "margin-top:1rem" }, send)),
     h("h3", { style: "margin-top:1.5rem", text: "Đã gửi gần đây" }), history);
 }
+
+// ----- tab: thời khoá biểu của lớp giáo viên đang phụ trách -----
+function emptyTimetableModel() {
+  const model = {};
+  for (const weekday of WEEKDAYS) {
+    model[weekday] = {};
+    for (const [session] of SESSIONS) model[weekday][session] = { on: false, subjects: Array(MAX_PERIODS).fill("") };
+  }
+  return model;
+}
+
+function timetableModelFromEntries(entries) {
+  const model = emptyTimetableModel();
+  for (const entry of entries || []) {
+    const slot = model[entry.weekday]?.[entry.session];
+    if (!slot || entry.period < 1 || entry.period > MAX_PERIODS) continue;
+    slot.on = true;
+    slot.subjects[entry.period - 1] = entry.subject;
+  }
+  return model;
+}
+
+function timetableEntriesFromModel(model) {
+  const entries = [];
+  for (const weekday of WEEKDAYS) {
+    for (const [session] of SESSIONS) {
+      const slot = model[weekday][session];
+      if (!slot.on) continue;
+      slot.subjects.forEach((subject, index) => {
+        const value = subject.replace(/\s+/g, " ").trim();
+        if (value) entries.push({ weekday, session, period: index + 1, subject: value });
+      });
+    }
+  }
+  return entries;
+}
+
+function renderTimetable(klass) {
+  if (state.timetableError) {
+    return h("div", {}, h("p", { class: "hint", role: "alert", text: state.timetableError }),
+      h("button", { type: "button", class: "secondary", text: "Thử tải lại", onclick: loadTab }));
+  }
+  if (!state.timetableModel) return h("div", { class: "empty", text: "Đang tải thời khoá biểu…" });
+
+  const model = state.timetableModel;
+  const badge = h("span", { class: `pill${state.timetableDirty ? " warn" : ""}`, text: state.timetableDirty ? "Chưa lưu" : "Đã lưu" });
+  const days = h("div", { class: "timetable-days" });
+  const setDirty = (dirty = true) => {
+    state.timetableDirty = dirty;
+    badge.textContent = dirty ? "Chưa lưu" : "Đã lưu";
+    badge.className = `pill${dirty ? " warn" : ""}`;
+  };
+
+  function renderSession(weekday, session, label) {
+    const slot = model[weekday][session];
+    const checkbox = h("input", {
+      type: "checkbox", checked: slot.on, id: `teacher-timetable-${weekday}-${session}`,
+      onchange: (event) => {
+        const enabled = event.target.checked;
+        if (!enabled && slot.subjects.some((subject) => subject.trim()) &&
+          !window.confirm(`Tắt ${label.toLowerCase()} sẽ xoá các tiết đã nhập. Tiếp tục?`)) {
+          event.target.checked = true;
+          return;
+        }
+        slot.on = enabled;
+        if (!enabled) slot.subjects = Array(MAX_PERIODS).fill("");
+        setDirty();
+        renderDays();
+      }
+    });
+    return h("div", { class: `timetable-session ${session.toLowerCase()}` },
+      h("label", { class: "timetable-check", for: checkbox.id }, checkbox, label),
+      h("div", { class: "timetable-periods" }, slot.subjects.map((subject, index) => h("label", { class: "timetable-period" },
+        h("span", { text: `Tiết ${index + 1}` }),
+        h("input", {
+          type: "text", list: "teacher-subjects", maxlength: 40, value: subject,
+          disabled: !slot.on, placeholder: "Tên môn học",
+          "aria-label": `Thứ ${weekday} ${label} tiết ${index + 1}`,
+          oninput: (event) => { slot.subjects[index] = event.target.value; setDirty(); }
+        })))));
+  }
+
+  function renderDays() {
+    days.replaceChildren(...WEEKDAYS.map((weekday) => h("section", { class: "timetable-day" },
+      h("h3", { text: `Thứ ${weekday}` }),
+      SESSIONS.map(([session, label]) => renderSession(weekday, session, label)))));
+  }
+  renderDays();
+
+  const save = h("button", { type: "button", text: "Lưu thời khoá biểu", onclick: async (event) => {
+    save.disabled = true;
+    try {
+      const result = await api(`/classes/${klass.id}/timetable`, {
+        method: "PUT", body: { entries: timetableEntriesFromModel(model) }
+      });
+      setDirty(false);
+      toast(`Đã lưu ${result.lessonCount} tiết cho lớp ${klass.name}.`);
+    } catch (error) {
+      if (!handleFatal(error)) toast(error.message, true);
+    } finally {
+      save.disabled = false;
+    }
+  } });
+  const clear = h("button", { type: "button", class: "danger", text: "Xoá toàn bộ", onclick: () => {
+    if (!window.confirm(`Xoá toàn bộ thời khoá biểu đang nhập của lớp ${klass.name}? Thay đổi chỉ có hiệu lực sau khi lưu.`)) return;
+    const empty = emptyTimetableModel();
+    for (const weekday of WEEKDAYS) model[weekday] = empty[weekday];
+    setDirty();
+    renderDays();
+  } });
+
+  return h("section", { class: "timetable-editor" },
+    h("datalist", { id: "teacher-subjects" }, SUBJECT_SUGGESTIONS.map((name) => h("option", { value: name }))),
+    h("div", { class: "timetable-head" },
+      h("div", {}, h("h3", { text: `${klass.name} · ${klass.schoolName}` }),
+        h("p", { class: "muted small", text: `Giáo viên: ${state.user?.fullName || ""}` })), badge),
+    h("p", { class: "muted small" }, "Chọn buổi học rồi nhập tối đa 5 tiết. Ô để trống sẽ không được lưu."),
+    days,
+    h("div", { class: "timetable-actions" }, save, clear));
+}
+
+window.addEventListener("beforeunload", (event) => {
+  if (state.timetableDirty) { event.preventDefault(); event.returnValue = ""; }
+});
 
 // ---------- khởi động ----------
 async function start() {

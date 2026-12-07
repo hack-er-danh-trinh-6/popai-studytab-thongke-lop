@@ -8,6 +8,7 @@ import {
   cleanName, isUuid, issueGateToken, nameKey, parseDays, safeEqualText,
   validateNotification, validateTimeZone, verifyGateToken
 } from "../classroomDomain.js";
+import { validateTimetable } from "../timetableDomain.js";
 import { createSession, requireAuth, requireTeacher, toUserDto } from "../security.js";
 import {
   attentionList, fillHours, fillRatings, levelDistribution, summarize, topStudents
@@ -264,6 +265,62 @@ async function loadOwnedClass(req, res) {
   }
   return result.rows[0];
 }
+
+// Giáo viên chỉ xem và cập nhật thời khóa biểu của lớp do chính mình phụ trách.
+router.get("/classes/:classId/timetable", ...teacherOnly, async (req, res, next) => {
+  try {
+    const klass = await loadOwnedClass(req, res);
+    if (!klass) return;
+    const result = await query(
+      `SELECT weekday, session, period, subject FROM pop_timetable_entries
+        WHERE class_id = $1
+        ORDER BY weekday, session DESC, period`,
+      [klass.id]
+    );
+    return res.json({
+      class: { id: klass.id, name: klass.name, schoolName: klass.school_name },
+      entries: result.rows.map((row) => ({
+        weekday: row.weekday, session: row.session, period: row.period, subject: row.subject
+      }))
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.put("/classes/:classId/timetable", ...teacherOnly, async (req, res, next) => {
+  const client = await pool.connect();
+  try {
+    const klass = await loadOwnedClass(req, res);
+    if (!klass) return;
+    const parsed = validateTimetable(req.body?.entries);
+    if (parsed.error) return res.status(400).json({ message: parsed.error });
+
+    await client.query("BEGIN");
+    await client.query("DELETE FROM pop_timetable_entries WHERE class_id = $1", [klass.id]);
+    if (parsed.entries.length > 0) {
+      await client.query(
+        `INSERT INTO pop_timetable_entries (class_id, weekday, session, period, subject)
+         SELECT $1, w, s, p, subj
+           FROM unnest($2::smallint[], $3::text[], $4::smallint[], $5::text[]) AS t(w, s, p, subj)`,
+        [
+          klass.id,
+          parsed.entries.map((entry) => entry.weekday),
+          parsed.entries.map((entry) => entry.session),
+          parsed.entries.map((entry) => entry.period),
+          parsed.entries.map((entry) => entry.subject)
+        ]
+      );
+    }
+    await client.query("COMMIT");
+    return res.json({ lessonCount: parsed.entries.length });
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    return next(error);
+  } finally {
+    client.release();
+  }
+});
 
 async function createNotification(client, { classId, senderId, kind, title, body, userIds }) {
   const id = randomUUID();
