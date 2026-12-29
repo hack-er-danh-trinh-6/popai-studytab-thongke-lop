@@ -1,10 +1,12 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
 }
 
 val popApiBaseUrl = providers.gradleProperty("POP_API_BASE_URL")
-    .orElse("https://3000-ig3hnkiwczoze78dc62q3-e3691ce6.sg2.manus.computer/")
+    .orElse("http://127.0.0.1:3000/")
     .get()
 
 android {
@@ -26,11 +28,25 @@ android {
         buildConfigField("String", "BASE_URL", "\"$popApiBaseUrl\"")
     }
 
+    signingConfigs {
+        create("release") {
+            val propsFile = rootProject.file("keystore.properties")
+            if (propsFile.exists()) {
+                val props = Properties().apply { propsFile.inputStream().use { load(it) } }
+                storeFile = rootProject.file(props.getProperty("storeFile"))
+                storePassword = props.getProperty("storePassword")
+                keyAlias = props.getProperty("keyAlias")
+                keyPassword = props.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         debug {
             buildConfigField("Boolean", "SHOW_DEMO_DATA_LABEL", "false")
         }
         release {
+            signingConfig = signingConfigs.getByName("release")
             buildConfigField("Boolean", "SHOW_DEMO_DATA_LABEL", "false")
             optimization {
                 enable = true

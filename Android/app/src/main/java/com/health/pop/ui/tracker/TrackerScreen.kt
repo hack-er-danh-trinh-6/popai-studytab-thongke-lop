@@ -296,7 +296,8 @@ private fun PermissionRow(
     actionLabel: String,
     onClick: () -> Unit,
     secondaryLabel: String? = null,
-    onSecondary: (() -> Unit)? = null
+    onSecondary: (() -> Unit)? = null,
+    showActionWhenDone: Boolean = false
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         PopBadge(emoji, if (done) PopMint else PopSun, c, size = 40.dp)
@@ -306,7 +307,9 @@ private fun PermissionRow(
             PopText(description, c.textSoft, 12)
         }
         Spacer(Modifier.width(8.dp))
-        if (done && secondaryLabel != null && onSecondary != null) {
+        if (showActionWhenDone && done) {
+            PopPillButton(text = actionLabel, c = c, fill = c.card, onClick = onClick)
+        } else if (done && secondaryLabel != null && onSecondary != null) {
             PopPillButton(text = secondaryLabel, c = c, fill = c.card, onClick = onSecondary)
         } else if (!done) {
             PopPillButton(text = actionLabel, c = c, onClick = onClick)

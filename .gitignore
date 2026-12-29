@@ -25,3 +25,5 @@ Backend/package-lock.json
 
 # Local runtime secrets
 env.txt
+*.jks
+keystore.properties
