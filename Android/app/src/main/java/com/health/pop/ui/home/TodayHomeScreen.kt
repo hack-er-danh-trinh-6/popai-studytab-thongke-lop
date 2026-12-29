@@ -89,6 +89,7 @@ fun TodayHomeScreen(
     onNavigateToPlan: () -> Unit,
     onNavigateToClassroom: () -> Unit,
     onNavigateToTracker: () -> Unit,
+    onNavigateToPhoneOtp: () -> Unit,
     onShowGuide: () -> Unit
 ) {
     val user by viewModel.currentUser.collectAsState()
@@ -423,6 +424,20 @@ fun TodayHomeScreen(
                     }
                 }
             }
+
+            LinkCard(
+                c = c,
+                emoji = "📱",
+                badgeColor = PopAzure,
+                title = "Xác thực số điện thoại",
+                subtitle = if (user?.phoneVerified == true) {
+                    "Đã xác thực${user?.phoneNumber?.let { " · $it" }.orEmpty()}"
+                } else {
+                    "Nhận OTP qua Zalo để xác thực tài khoản"
+                },
+                clickLabel = if (user?.phoneVerified == true) "Xem trạng thái" else "Xác thực ngay",
+                onClick = onNavigateToPhoneOtp
+            )
 
             LinkCard(
                 c = c,

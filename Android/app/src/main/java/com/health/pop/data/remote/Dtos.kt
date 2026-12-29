@@ -25,7 +25,27 @@ data class UserDto(
     val id: String,
     val email: String,
     val fullName: String,
-    val role: String = "STUDENT"
+    val role: String = "STUDENT",
+    val phoneNumber: String? = null,
+    val phoneVerified: Boolean = false
+)
+
+data class PhoneRequestDto(val phone: String)
+data class PhoneVerifyRequestDto(val phone: String, val code: String)
+data class PhoneLinkCodeDto(
+    val code: String? = null,
+    val phone: String? = null,
+    val expiresAt: String? = null,
+    val instruction: String? = null
+)
+data class PhoneOtpMessageDto(
+    val message: String? = null,
+    val phone: String? = null,
+    val expiresInSeconds: Int? = null
+)
+data class PhoneVerifyResponseDto(
+    val phoneNumber: String? = null,
+    val phoneVerified: Boolean = false
 )
 
 data class AssessmentAnswerDto(

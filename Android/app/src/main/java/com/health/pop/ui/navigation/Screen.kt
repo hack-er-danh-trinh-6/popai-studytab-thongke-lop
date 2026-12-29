@@ -15,4 +15,5 @@ sealed class Screen(val route: String, val title: String) {
     object HomeworkAI : Screen("homework_ai", "AI Giáo sư bài tập")
     object Classroom : Screen("classroom", "Lớp học")
     object Tracker : Screen("tracker", "Theo dõi app")
+    object PhoneOtp : Screen("phone_otp", "Xác thực số điện thoại")
 }

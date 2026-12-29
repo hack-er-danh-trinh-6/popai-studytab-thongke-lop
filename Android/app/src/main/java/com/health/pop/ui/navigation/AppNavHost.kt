@@ -89,6 +89,8 @@ import com.health.pop.ui.study.StudyScreen
 import com.health.pop.ui.study.StudyViewModel
 import com.health.pop.ui.tracker.TrackerScreen
 import com.health.pop.ui.tracker.TrackerViewModel
+import com.health.pop.ui.phone.PhoneOtpScreen
+import com.health.pop.ui.phone.PhoneOtpViewModel
 
 // Nhật ký nằm chung tab Kế hoạch nên hai route này cùng vị trí; Học tập thay chỗ tab Nhật ký cũ.
 private val mainTabOrder = mapOf(
@@ -117,7 +119,8 @@ private val popPageRoutes = setOf(
     Screen.Assessment.route,
     Screen.AssessmentResult.route,
     Screen.Classroom.route,
-    Screen.Tracker.route
+    Screen.Tracker.route,
+    Screen.PhoneOtp.route
 )
 
 // Material "emphasized decelerate": rời nhanh, về đích mượt.
@@ -404,6 +407,9 @@ fun AppNavHost(
                             onNavigateToTracker = {
                                 navController.navigate(Screen.Tracker.route) { launchSingleTop = true }
                             },
+                            onNavigateToPhoneOtp = {
+                                navController.navigate(Screen.PhoneOtp.route) { launchSingleTop = true }
+                            },
                             onShowGuide = { onboardingState?.openTour() }
                         )
                     }
@@ -431,6 +437,21 @@ fun AppNavHost(
                         // Quay lại từ màn cấp quyền "Truy cập dữ liệu sử dụng" / cài đặt thông báo thì đọc lại trạng thái.
                         OnResumeEffect(backStackEntry) { vm.refresh() }
                         TrackerScreen(viewModel = vm)
+                    }
+                    composable(Screen.PhoneOtp.route) {
+                        val vm = popViewModel {
+                            PhoneOtpViewModel(authRepository)
+                        }
+                        PhoneOtpScreen(
+                            viewModel = vm,
+                            onClose = {
+                                if (navController.previousBackStackEntry != null) {
+                                    navController.popBackStack()
+                                } else {
+                                    navController.navigateToMainTab(Screen.Home.route)
+                                }
+                            }
+                        )
                     }
                     composable(Screen.Prevention.route) {
                         val vm = popViewModel { PreventionViewModel(assessmentRepository) }

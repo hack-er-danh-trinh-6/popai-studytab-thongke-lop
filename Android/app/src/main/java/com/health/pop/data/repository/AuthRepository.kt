@@ -5,6 +5,10 @@ import com.health.pop.core.network.RetrofitClient
 import com.health.pop.core.security.TokenManager
 import com.health.pop.data.remote.AuthApiService
 import com.health.pop.data.remote.LoginRequestDto
+import com.health.pop.data.remote.PhoneOtpMessageDto
+import com.health.pop.data.remote.PhoneLinkCodeDto
+import com.health.pop.data.remote.PhoneRequestDto
+import com.health.pop.data.remote.PhoneVerifyRequestDto
 import com.health.pop.data.remote.RegisterRequestDto
 import com.health.pop.data.remote.UserDto
 import com.health.pop.data.remote.apiErrorMessage
@@ -115,11 +119,61 @@ class AuthRepository(private val tokenManager: TokenManager) {
         _currentUser.value = null
     }
 
+    suspend fun requestPhoneLinkCode(phone: String): ApiResult<PhoneLinkCodeDto> {
+        return try {
+            val response = apiService.requestPhoneLinkCode(PhoneRequestDto(phone))
+            val body = response.body()
+            if (response.isSuccessful && body != null && !body.code.isNullOrBlank()) {
+                ApiResult.Success(body)
+            } else {
+                ApiResult.Error(response.apiErrorMessage("Không tạo được mã liên kết."), response.code())
+            }
+        } catch (_: Exception) {
+            ApiResult.Error("Không thể kết nối máy chủ. Vui lòng thử lại.")
+        }
+    }
+
+    suspend fun sendPhoneOtp(phone: String): ApiResult<PhoneOtpMessageDto> {
+        return try {
+            val response = apiService.sendPhoneOtp(PhoneRequestDto(phone))
+            val body = response.body()
+            if (response.isSuccessful && body != null) {
+                ApiResult.Success(body)
+            } else {
+                ApiResult.Error(response.apiErrorMessage("Không gửi được OTP."), response.code())
+            }
+        } catch (_: Exception) {
+            ApiResult.Error("Không thể kết nối máy chủ. Vui lòng thử lại.")
+        }
+    }
+
+    suspend fun verifyPhoneOtp(phone: String, code: String): ApiResult<Unit> {
+        return try {
+            val response = apiService.verifyPhoneOtp(PhoneVerifyRequestDto(phone, code))
+            if (response.isSuccessful) {
+                val current = _currentUser.value
+                if (current != null) {
+                    val updated = current.copy(
+                        phoneNumber = response.body()?.phoneNumber ?: current.phoneNumber,
+                        phoneVerified = true
+                    )
+                    tokenManager.saveUser(updated)
+                    _currentUser.value = updated
+                }
+                ApiResult.Success(Unit)
+            } else {
+                ApiResult.Error(response.apiErrorMessage("Mã OTP không đúng."), response.code())
+            }
+        } catch (_: Exception) {
+            ApiResult.Error("Không thể kết nối máy chủ. Vui lòng thử lại.")
+        }
+    }
+
     private fun updateCurrentUser(dto: UserDto) {
         val user = dto.toDomain()
         tokenManager.saveUser(user)
         _currentUser.value = user
     }
 
-    private fun UserDto.toDomain() = User(id, email, fullName, role)
+    private fun UserDto.toDomain() = User(id, email, fullName, role, phoneNumber, phoneVerified)
 }

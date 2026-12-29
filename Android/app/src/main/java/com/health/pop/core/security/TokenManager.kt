@@ -36,6 +36,8 @@ class TokenManager(context: Context) {
             .putString(KEY_USER_EMAIL, user.email)
             .putString(KEY_USER_NAME, user.fullName)
             .putString(KEY_USER_ROLE, user.role)
+            .putString(KEY_USER_PHONE, user.phoneNumber)
+            .putBoolean(KEY_USER_PHONE_VERIFIED, user.phoneVerified)
             .apply()
     }
 
@@ -43,7 +45,12 @@ class TokenManager(context: Context) {
         val id = prefs.getString(KEY_USER_ID, null) ?: return null
         val email = prefs.getString(KEY_USER_EMAIL, null) ?: return null
         val fullName = prefs.getString(KEY_USER_NAME, null) ?: return null
-        return User(id, email, fullName, prefs.getString(KEY_USER_ROLE, "STUDENT") ?: "STUDENT")
+        return User(
+            id, email, fullName,
+            prefs.getString(KEY_USER_ROLE, "STUDENT") ?: "STUDENT",
+            prefs.getString(KEY_USER_PHONE, null),
+            prefs.getBoolean(KEY_USER_PHONE_VERIFIED, false)
+        )
     }
 
     fun getAccessToken(): String? = prefs.getString(KEY_ACCESS_TOKEN, null)
@@ -61,5 +68,7 @@ class TokenManager(context: Context) {
         private const val KEY_USER_EMAIL = "user_email"
         private const val KEY_USER_NAME = "user_name"
         private const val KEY_USER_ROLE = "user_role"
+        private const val KEY_USER_PHONE = "user_phone"
+        private const val KEY_USER_PHONE_VERIFIED = "user_phone_verified"
     }
 }

@@ -18,4 +18,13 @@ interface AuthApiService {
 
     @POST("api/mobile/v1/auth/logout")
     suspend fun logout(): Response<Unit>
+
+    @POST("api/mobile/v1/phone-otp/link-code")
+    suspend fun requestPhoneLinkCode(@Body request: PhoneRequestDto): Response<PhoneLinkCodeDto>
+
+    @POST("api/mobile/v1/phone-otp/send")
+    suspend fun sendPhoneOtp(@Body request: PhoneRequestDto): Response<PhoneOtpMessageDto>
+
+    @POST("api/mobile/v1/phone-otp/verify")
+    suspend fun verifyPhoneOtp(@Body request: PhoneVerifyRequestDto): Response<PhoneVerifyResponseDto>
 }
