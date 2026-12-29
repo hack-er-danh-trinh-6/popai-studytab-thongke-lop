@@ -28,7 +28,7 @@ export async function rotateSession(refreshToken) {
   try {
     await client.query("BEGIN");
     const found = await client.query(
-      `SELECT s.id, u.id AS user_id, u.email, u.full_name, u.role
+      `SELECT s.id, u.id AS user_id, u.email, u.full_name, u.role, u.phone_number, u.phone_verified_at
          FROM pop_sessions s
          JOIN pop_users u ON u.id = s.user_id
         WHERE s.refresh_token_hash = $1 AND s.refresh_expires_at > NOW()
@@ -72,7 +72,7 @@ export async function requireAuth(req, res, next) {
     const match = /^Bearer\s+([A-Za-z0-9_-]{40,})$/i.exec(header);
     if (!match) return res.status(401).json({ message: "Vui lòng đăng nhập để tiếp tục." });
     const result = await query(
-      `SELECT u.id, u.email, u.full_name, u.role, u.last_seen_at
+      `SELECT u.id, u.email, u.full_name, u.role, u.last_seen_at, u.phone_number, u.phone_verified_at
          FROM pop_sessions s
          JOIN pop_users u ON u.id = s.user_id
         WHERE s.access_token_hash = $1
@@ -100,7 +100,9 @@ export function toUserDto(user) {
     id: user.id,
     email: user.email,
     fullName: user.full_name,
-    role: user.role
+    role: user.role,
+    phoneNumber: user.phone_number ?? null,
+    phoneVerified: Boolean(user.phone_verified_at)
   };
 }
 

@@ -52,6 +52,22 @@ Khi bấm **Bắt đầu/Tiếp tục** ở tab Tập trung (`FocusSessionState.
 - Giới hạn: lớp phủ chỉ hiện trong app. Hiện lớp phủ đè lên app khác cần quyền "Hiển thị trên ứng dụng khác" (`SYSTEM_ALERT_WINDOW`) — chưa làm.
 - Chưa biên dịch trong môi trường tạo thay đổi này (không có Android SDK): hãy chạy `./gradlew :app:assembleDebug`.
 
+## Ký và build APK release
+
+- Keystore: `Android/keystore/popai-release.jks` (alias `popai`), thông tin mật khẩu ở `Android/keystore.properties` (đã nằm trong `.gitignore`, không commit lên git).
+- `Android/app/build.gradle.kts` đọc `keystore.properties` để ký bản release.
+- Build trong môi trường Termux/Android: cần JDK 25 (`pkg install openjdk-25`, trùng yêu cầu daemon Gradle 9.6) và dùng aapt2 của Termux:
+  `sh gradlew -Pandroid.aapt2FromMavenOverride=$(which aapt2) :app:assembleRelease`
+- APK: `Android/app/build/outputs/apk/release/app-release.apk`.
+
+## Chặn gỡ cài đặt bằng Device Owner (ADMIN OWNER)
+
+- `BackgroundAccess`: `isDeviceOwner`, `isUninstallBlocked`, `setUninstallBlocked` (dùng `DevicePolicyManager.setUninstallBlocked`), `ensureUninstallBlocked`, `clearDeviceOwner`, `deviceOwnerAdbCommand`, `trySetDeviceOwnerWithRoot`.
+- Cờ bật/tắt lưu trong `UsageLimitStore.uninstallBlockedEnabled`; `MainActivity.onStart`, `BootReceiver` và `PopDeviceAdminReceiver.onEnabled` gọi `ensureUninstallBlocked` để áp lại.
+- Màn Theo dõi có mục **Chủ thiết bị (Device Owner)**: bật/tắt chặn gỡ, tắt quyền chủ, hướng dẫn lệnh ADB `adb shell dpm set-device-owner com.health.pop/com.health.pop.core.tracker.PopDeviceAdminReceiver`, nút cấp bằng root (`su -c dpm set-device-owner ...`).
+- Android không có hộp thoại xin quyền Device Owner trong app: phải cấp bằng ADB/root hoặc lúc thiết lập máy lần đầu; máy thường cần chưa có tài khoản/người dùng phụ. Gỡ cài đặt triệt để cần bấm "Tắt quyền chủ thiết bị" trước.
+- Chưa biên dịch trong môi trường tạo thay đổi (không có Android SDK/Gradle phù hợp): hãy chạy `./gradlew :app:assembleDebug`.
+
 ## Thời khóa biểu + thông báo hằng ngày
 
 - Trang admin hệ thống riêng: `Backend/public/sysadmin/` (truy cập `/sysadmin`, mật khẩu `SYSTEM_ADMIN_PASSWORD`), API `Backend/server/routes/sysadmin.js`, logic thuần + test `timetableDomain.js`, bộ lập lịch `timetableService.js`, migration `003_timetable.sql`. Chi tiết trong `Backend/README.md`.
@@ -65,3 +81,9 @@ Khi bấm **Bắt đầu/Tiếp tục** ở tab Tập trung (`FocusSessionState.
 - Logic thuần có test: `ChatHistoryRulesTest`, `ChatHistoryCodecTest`, `ChatTimeFormatTest` (Android) và `parseHistory`/`buildMessages` trong `Backend/server/ai.test.js`.
 - Chưa build/chạy trên Android trong môi trường tạo thay đổi (không có Gradle/Kotlin): hãy chạy `./gradlew testDebugUnitTest assembleDebug` và thử trên máy thật (bàn phím, xoay màn hình, mở lại app).
 
+
+## Xác thực số điện thoại học sinh bằng OTP qua Zalo Bot
+
+- Backend: migration `013_phone_otp.sql`, logic thuần `server/phoneOtpDomain.js` (+ test), client Zalo `server/zaloBot.js`, route `server/routes/phoneOtp.js` (mount `/api/mobile/v1/phone-otp/*` và webhook `/api/zalo/webhook`). Chi tiết trong `Backend/README.md`.
+- Zalo Bot API chỉ gửi theo `chat_id`, nên học sinh phải nhắn số điện thoại cho bot trước để webhook lưu `pop_zalo_chats`; sau đó app gọi API gửi/xác minh OTP.
+- Chưa thêm màn hình Android cho nhập số điện thoại/OTP (mới có API backend).

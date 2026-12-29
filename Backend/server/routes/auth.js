@@ -36,7 +36,7 @@ router.post("/register", authLimiter, async (req, res, next) => {
     const inserted = await query(
       `INSERT INTO pop_users (id, email, full_name, password_hash)
        VALUES ($1, $2, $3, $4)
-       RETURNING id, email, full_name, role`,
+       RETURNING id, email, full_name, role, phone_number, phone_verified_at`,
       [userId, email, fullName, passwordHash]
     );
     const user = inserted.rows[0];
@@ -58,7 +58,7 @@ router.post("/login", authLimiter, async (req, res, next) => {
       return res.status(401).json({ message: "Email hoặc mật khẩu không đúng." });
     }
     const found = await query(
-      "SELECT id, email, full_name, password_hash, role FROM pop_users WHERE email = $1",
+      "SELECT id, email, full_name, password_hash, role, phone_number, phone_verified_at FROM pop_users WHERE email = $1",
       [email]
     );
     if (found.rowCount !== 1 || !(await bcrypt.compare(password, found.rows[0].password_hash))) {

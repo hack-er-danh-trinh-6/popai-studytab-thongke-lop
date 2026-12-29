@@ -41,7 +41,8 @@ const MIGRATIONS = [
   { version: "009_admin_audit_log", file: "./migrations/009_admin_audit_log.sql" },
   { version: "010_app_update_files", file: "./migrations/010_app_update_files.sql" },
   { version: "011_last_seen", file: "./migrations/011_last_seen.sql" },
-  { version: "012_parent_links", file: "./migrations/012_parent_links.sql" }
+  { version: "012_parent_links", file: "./migrations/012_parent_links.sql" },
+  { version: "013_phone_otp", file: "./migrations/013_phone_otp.sql" }
 ];
 
 export async function runMigrations() {

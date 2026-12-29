@@ -150,3 +150,24 @@ API phụ huynh (`/api/parent/v1`): `auth/register`, `auth/login`, `auth/me`, `a
 Giáo viên gỡ được mọi liên kết phụ huynh của một học sinh trong lớp mình qua trang `/admin` (cột "Phụ huynh", nút "Gỡ") hoặc `DELETE /api/teacher/v1/classes/:classId/students/:userId/parent-links`.
 
 Android: màn "Phụ huynh" (thẻ trên màn Hôm nay) cho học sinh tạo mã, xem đếm ngược 10 phút, xem và hủy các phụ huynh đã liên kết.
+
+## Xác thực số điện thoại học sinh bằng OTP qua Zalo Bot
+
+Migration `013_phone_otp.sql` thêm `pop_users.phone_number`/`phone_verified_at`, bảng `pop_zalo_chats` (ánh xạ số điện thoại → `chat_id` Zalo) và `pop_phone_otps` (chỉ lưu băm mã, hạn 5 phút).
+
+**Biến môi trường**
+
+- `ZALO_BOT_TOKEN`: token Zalo Bot Platform (dạng `<bot_id>:<secret>`). Có giá trị mặc định là token của bot POP AI đã cung cấp; nên đặt qua biến môi trường trên máy chủ và xoay token nếu đã bị lộ.
+- `ZALO_API_URL` (tuỳ chọn, mặc định `https://bot-api.zaloplatforms.com`).
+- `ZALO_WEBHOOK_SECRET` (khuyến nghị đặt): chuỗi 8–256 ký tự đặt khi cấu hình webhook Zalo Bot; server kiểm tra header `X-Bot-Api-Secret-Token`. Nếu chưa đặt, webhook vẫn nhận nhưng không xác thực.
+- `ZALO_OTP_PEPPER` (tuỳ chọn): khoá trộn khi băm OTP; mặc định dùng token bot.
+
+**Vì sao cần liên kết Zalo trước:** Zalo Bot Platform chỉ gửi tin theo `chat_id`, không có API gửi trực tiếp theo số điện thoại. Luồng:
+
+1. Học sinh mở Zalo, nhắn cho bot số điện thoại của mình (ví dụ `0912345678`, có thể kèm `/start`). Zalo gọi webhook `POST /api/zalo/webhook`; server lưu `phone → chat_id` vào `pop_zalo_chats` và bot trả lời xác nhận.
+2. Trong app, học sinh nhập số điện thoại → `POST /api/mobile/v1/phone-otp/send` (cần token học sinh). Server tạo mã 6 chữ số, gửi qua `sendMessage` tới `chat_id` đã liên kết. Giới hạn: 60 giây/lần gửi lại, tối đa 10 mã/24 giờ/tài khoản, tối đa 10 lần gửi/15 phút (rate limiter).
+3. Học sinh nhập mã → `POST /api/mobile/v1/phone-otp/verify`. Đúng thì lưu `phone_number` + `phone_verified_at`; sai tối đa 5 lần/mã. Số đã xác thực bởi tài khoản khác bị từ chối (`409`). `GET /api/mobile/v1/phone-otp/status` trả trạng thái; `GET /auth/me` và phản hồi đăng nhập/đăng ký có thêm `phoneNumber`, `phoneVerified`.
+
+**Cấu hình webhook Zalo:** trong Zalo Bot Creator (hoặc gọi `setWebhook` của Zalo Bot API) đặt URL `<BASE_URL>/api/zalo/webhook` cùng `secret_token` trùng `ZALO_WEBHOOK_SECRET`. Endpoint trả `200 {"ok":true}` ngay rồi mới xử lý để Zalo không coi là timeout.
+
+Lưu ý: webhook không xác minh chủ sở hữu số ở bước liên kết (ai nhắn số nào thì số đó gắn với `chat_id` của người đó); OTP gửi tới đúng `chat_id` đó nên chỉ người giữ Zalo nhận được mã mới xác thực được. Tài khoản không phải học sinh bị từ chối (`403`).
