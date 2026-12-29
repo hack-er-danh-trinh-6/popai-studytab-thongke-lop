@@ -4,6 +4,10 @@ export const OTP_TTL_MS = 5 * 60 * 1000;
 export const OTP_RESEND_COOLDOWN_MS = 60 * 1000;
 export const OTP_DAILY_LIMIT = 10;
 export const OTP_MAX_ATTEMPTS = 5;
+export const LINK_CODE_TTL_MS = 10 * 60 * 1000;
+export const LINK_CODE_LENGTH = 8;
+export const LINK_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const LINK_CODE_SET = new Set(LINK_CODE_ALPHABET);
 
 /**
  * Chuẩn hoá số điện thoại Việt Nam về dạng 84xxxxxxxxx (11 chữ số).
@@ -19,16 +23,21 @@ export function normalizePhone(raw) {
   return digits;
 }
 
-/** Tìm số điện thoại trong nội dung tin nhắn Zalo (ví dụ "/start 0912345678"). */
-export function extractPhone(text) {
-  if (typeof text !== "string") return null;
-  const matches = text.match(/(?:\+?84|0)[\s.\-]?[35789](?:[\s.\-]?\d){8}/g);
-  if (!matches) return null;
-  for (const candidate of matches) {
-    const phone = normalizePhone(candidate);
-    if (phone) return phone;
+export function generateLinkCode(rand = randomInt) {
+  let out = "";
+  for (let i = 0; i < LINK_CODE_LENGTH; i += 1) {
+    out += LINK_CODE_ALPHABET[rand(0, LINK_CODE_ALPHABET.length)];
   }
-  return null;
+  return out;
+}
+
+/** Chuẩn hoá mã liên kết do học sinh nhập (chữ thường/khoảng trắng/gạch). */
+export function normalizeLinkCode(raw) {
+  if (typeof raw !== "string") return null;
+  const code = raw.trim().toUpperCase().replace(/[\s-]/g, "");
+  if (code.length !== LINK_CODE_LENGTH) return null;
+  for (const ch of code) if (!LINK_CODE_SET.has(ch)) return null;
+  return code;
 }
 
 export function maskPhone(phone) {
@@ -55,7 +64,10 @@ export function verifyOtpHash(phone, code, expectedHash, pepper = "") {
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
-/** Xử lý payload webhook Zalo Bot: trả về { phone, chatId } hoặc { action: "prompt" } / null. */
+/**
+ * Xử lý payload webhook Zalo Bot. Học sinh phải nhắn "/lienket <mã>" (mã lấy trong app)
+ * để webhook biết chat_id Zalo thuộc tài khoản nào.
+ */
 export function parseZaloWebhook(payload) {
   if (!payload || typeof payload !== "object") return null;
   if (payload.event_name !== "message.text.received") return null;
@@ -63,7 +75,10 @@ export function parseZaloWebhook(payload) {
   const text = typeof message?.text === "string" ? message.text : "";
   const chatId = message?.chat?.id ?? message?.from?.id ?? null;
   if (!chatId) return null;
-  const phone = extractPhone(text);
-  if (phone) return { phone, chatId: String(chatId) };
+  const match = /(?:^|\s)\/?(?:lienket|link)\s+([A-Za-z0-9-]+)/i.exec(text);
+  if (match) {
+    const code = normalizeLinkCode(match[1]);
+    if (code) return { action: "link", code, chatId: String(chatId) };
+  }
   return { action: "prompt", chatId: String(chatId) };
 }

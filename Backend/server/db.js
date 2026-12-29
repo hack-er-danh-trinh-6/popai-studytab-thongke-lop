@@ -42,7 +42,8 @@ const MIGRATIONS = [
   { version: "010_app_update_files", file: "./migrations/010_app_update_files.sql" },
   { version: "011_last_seen", file: "./migrations/011_last_seen.sql" },
   { version: "012_parent_links", file: "./migrations/012_parent_links.sql" },
-  { version: "013_phone_otp", file: "./migrations/013_phone_otp.sql" }
+  { version: "013_phone_otp", file: "./migrations/013_phone_otp.sql" },
+  { version: "014_phone_link_account", file: "./migrations/014_phone_link_account.sql" }
 ];
 
 export async function runMigrations() {

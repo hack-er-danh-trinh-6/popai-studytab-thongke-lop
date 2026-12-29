@@ -1,11 +1,12 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
-import { query } from "../db.js";
+import { pool, query } from "../db.js";
 import { requireAuth } from "../security.js";
 import {
-  OTP_DAILY_LIMIT, OTP_MAX_ATTEMPTS, OTP_RESEND_COOLDOWN_MS, OTP_TTL_MS,
-  generateOtp, hashOtp, maskPhone, normalizePhone, otpCodePattern, parseZaloWebhook, verifyOtpHash
+  LINK_CODE_TTL_MS, OTP_DAILY_LIMIT, OTP_MAX_ATTEMPTS, OTP_RESEND_COOLDOWN_MS, OTP_TTL_MS,
+  generateLinkCode, generateOtp, hashOtp, maskPhone, normalizeLinkCode, normalizePhone,
+  otpCodePattern, parseZaloWebhook, verifyOtpHash
 } from "../phoneOtpDomain.js";
 import { sendZaloMessage, zaloWebhookSecret } from "../zaloBot.js";
 
@@ -38,6 +39,57 @@ function otpPepper() {
   return process.env.ZALO_OTP_PEPPER || process.env.ZALO_BOT_TOKEN || "pop-ai-phone-otp";
 }
 
+
+const linkCodeLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  keyGenerator: (req) => req.user.id,
+  message: { message: "Bạn tạo mã liên kết quá nhiều lần. Vui lòng chờ rồi thử lại." }
+});
+
+function hashLinkCode(code) {
+  return createHash("sha256").update(code, "utf8").digest("hex");
+}
+
+// App tạo mã liên kết (gắn với tài khoản học sinh đang đăng nhập + số điện thoại);
+// học sinh gửi "/lienket <mã>" cho bot Zalo để bot biết chat đó thuộc tài khoản nào.
+router.post("/phone-otp/link-code", requireAuth, studentOnly, linkCodeLimiter, async (req, res, next) => {
+  try {
+    const phone = normalizePhone(req.body?.phone);
+    if (!phone) {
+      return res.status(400).json({ message: "Số điện thoại không hợp lệ. Ví dụ: 0912345678." });
+    }
+    const owner = await query(
+      "SELECT id FROM pop_users WHERE phone_number = $1 AND id <> $2",
+      [phone, req.user.id]
+    );
+    if (owner.rowCount > 0) {
+      return res.status(409).json({ message: "Số điện thoại này đã được xác thực bởi tài khoản khác." });
+    }
+    const code = generateLinkCode();
+    const expiresAt = new Date(Date.now() + LINK_CODE_TTL_MS);
+    await query(
+      "UPDATE pop_phone_link_codes SET used_at = NOW() WHERE user_id = $1 AND used_at IS NULL",
+      [req.user.id]
+    );
+    await query(
+      `INSERT INTO pop_phone_link_codes (code_hash, user_id, phone, expires_at)
+       VALUES ($1, $2, $3, $4)`,
+      [hashLinkCode(code), req.user.id, phone, expiresAt]
+    );
+    return res.json({
+      code,
+      phone,
+      expiresAt,
+      instruction: `Mở Zalo, nhắn cho bot POP AI: /lienket ${code}`
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
 router.get("/phone-otp/status", requireAuth, studentOnly, (req, res) => {
   res.json({
     phoneNumber: req.user.phone_number ?? null,
@@ -52,11 +104,14 @@ router.post("/phone-otp/send", requireAuth, studentOnly, sendLimiter, async (req
     if (!phone) {
       return res.status(400).json({ message: "Số điện thoại không hợp lệ. Ví dụ: 0912345678." });
     }
-    const linked = await query("SELECT chat_id FROM pop_zalo_chats WHERE phone = $1", [phone]);
+    const linked = await query(
+      "SELECT chat_id FROM pop_zalo_chats WHERE phone = $1 AND user_id = $2",
+      [phone, req.user.id]
+    );
     if (linked.rowCount !== 1) {
       return res.status(400).json({
         message:
-          "Số điện thoại này chưa liên kết với bot Zalo. Hãy mở Zalo, nhắn cho bot số điện thoại của bạn rồi thử lại."
+          "Số điện thoại này chưa liên kết với tài khoản của bạn qua bot Zalo. Hãy lấy mã liên kết trong app rồi nhắn /lienket <mã> cho bot."
       });
     }
     const owner = await query(
@@ -173,19 +228,59 @@ zaloWebhookRouter.post("/webhook", async (req, res, next) => {
     if (parsed.action === "prompt") {
       await sendZaloMessage(
         parsed.chatId,
-        "Chao ban! De nhan ma OTP xac thuc POP AI, hay nhan so dien thoai cua ban (vi du: 0912345678) cho bot nay."
+        "Chao ban! De xac thuc so dien thoai POP AI, hay mo app POP AI, lay ma lien ket roi nhan '/lienket MA' cho bot nay."
       ).catch(() => {});
       return;
     }
+    const client = await pool.connect();
+    let linked = null;
+    try {
+      await client.query("BEGIN");
+      const found = await client.query(
+        `SELECT code_hash, user_id, phone
+           FROM pop_phone_link_codes
+          WHERE code_hash = $1 AND used_at IS NULL AND expires_at > NOW()
+          FOR UPDATE`,
+        [hashLinkCode(parsed.code)]
+      );
+      if (found.rowCount === 1) {
+        const row = found.rows[0];
+        await client.query(
+          "UPDATE pop_phone_link_codes SET used_at = NOW() WHERE code_hash = $1",
+          [row.code_hash]
+        );
+        await client.query(
+          `INSERT INTO pop_zalo_chats (phone, chat_id, user_id, updated_at)
+           VALUES ($1, $2, $3, NOW())
+           ON CONFLICT (phone) DO UPDATE
+             SET chat_id = EXCLUDED.chat_id, user_id = EXCLUDED.user_id, updated_at = NOW()`,
+          [row.phone, parsed.chatId, row.user_id]
+        );
+        linked = row;
+      }
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+    if (!linked) {
+      await sendZaloMessage(
+        parsed.chatId,
+        "Ma lien ket khong dung hoac da het han. Hay mo app POP AI tao ma moi."
+      ).catch(() => {});
+      return;
+    }
+    const code = generateOtp();
     await query(
-      `INSERT INTO pop_zalo_chats (phone, chat_id, updated_at)
-       VALUES ($1, $2, NOW())
-       ON CONFLICT (phone) DO UPDATE SET chat_id = EXCLUDED.chat_id, updated_at = NOW()`,
-      [parsed.phone, parsed.chatId]
+      `INSERT INTO pop_phone_otps (id, user_id, phone, code_hash, expires_at)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [randomUUID(), linked.user_id, linked.phone, hashOtp(linked.phone, code, otpPepper()), new Date(Date.now() + OTP_TTL_MS)]
     );
     await sendZaloMessage(
       parsed.chatId,
-      `Da lien ket so ${maskPhone(parsed.phone)} voi bot POP AI. Bay gio ban co the nhap so nay trong ung dung POP AI de nhan ma OTP.`
+      `POP AI: Ma OTP xac thuc so dien thoai ${maskPhone(linked.phone)} cua ban la ${code}. Ma het han sau 5 phut. Khong chia se ma nay cho ai.`
     ).catch(() => {});
   } catch (error) {
     if (!res.headersSent) return next(error);

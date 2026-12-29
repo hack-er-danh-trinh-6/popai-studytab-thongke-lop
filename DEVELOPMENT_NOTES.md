@@ -85,5 +85,5 @@ Khi bấm **Bắt đầu/Tiếp tục** ở tab Tập trung (`FocusSessionState.
 ## Xác thực số điện thoại học sinh bằng OTP qua Zalo Bot
 
 - Backend: migration `013_phone_otp.sql`, logic thuần `server/phoneOtpDomain.js` (+ test), client Zalo `server/zaloBot.js`, route `server/routes/phoneOtp.js` (mount `/api/mobile/v1/phone-otp/*` và webhook `/api/zalo/webhook`). Chi tiết trong `Backend/README.md`.
-- Zalo Bot API chỉ gửi theo `chat_id`, nên học sinh phải nhắn số điện thoại cho bot trước để webhook lưu `pop_zalo_chats`; sau đó app gọi API gửi/xác minh OTP.
+- Luồng: app gọi `POST /phone-otp/link-code` (cần token học sinh) nhận mã 8 ký tự → học sinh nhắn `/lienket <mã>` cho bot Zalo → webhook lưu `pop_zalo_chats` (phone + user_id) và gửi OTP 6 số về chat đó → học sinh nhập OTP vào app qua `POST /phone-otp/verify`. Migration `014_phone_link_account.sql`.
 - Chưa thêm màn hình Android cho nhập số điện thoại/OTP (mới có API backend).

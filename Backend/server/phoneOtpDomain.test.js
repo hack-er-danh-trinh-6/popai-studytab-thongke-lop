@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  extractPhone, generateOtp, hashOtp, maskPhone, normalizePhone, otpCodePattern,
-  parseZaloWebhook, verifyOtpHash
+  LINK_CODE_ALPHABET, LINK_CODE_LENGTH, generateLinkCode, generateOtp, hashOtp, maskPhone,
+  normalizeLinkCode, normalizePhone, otpCodePattern, parseZaloWebhook, verifyOtpHash
 } from "./phoneOtpDomain.js";
 
 test("normalizePhone chuẩn hoá số Việt Nam về 84xxxxxxxxx", () => {
@@ -16,10 +16,15 @@ test("normalizePhone chuẩn hoá số Việt Nam về 84xxxxxxxxx", () => {
   assert.equal(normalizePhone(null), null);
 });
 
-test("extractPhone lấy số trong tin nhắn Zalo", () => {
-  assert.equal(extractPhone("0912345678"), "84912345678");
-  assert.equal(extractPhone("/start +84 912 345 678"), "84912345678");
-  assert.equal(extractPhone("khong co so"), null);
+test("generateLinkCode/normalizeLinkCode sinh và kiểm tra mã liên kết", () => {
+  const code = generateLinkCode();
+  assert.equal(code.length, LINK_CODE_LENGTH);
+  for (const ch of code) assert.ok(LINK_CODE_ALPHABET.includes(ch));
+  assert.equal(generateLinkCode(() => 0), "AAAAAAAA");
+  assert.equal(normalizeLinkCode(" abcd-2345 "), "ABCD2345");
+  assert.equal(normalizeLinkCode("ABCD"), null);
+  assert.equal(normalizeLinkCode("ABCI2345"), null);
+  assert.equal(normalizeLinkCode(12345678), null);
 });
 
 test("generateOtp luôn đủ 6 chữ số và otpCodePattern kiểm tra đúng", () => {
@@ -44,13 +49,16 @@ test("maskPhone che giấu phần giữa", () => {
   assert.equal(maskPhone(""), "****");
 });
 
-test("parseZaloWebhook đọc tin nhắn văn bản và bỏ qua sự kiện khác", () => {
+test("parseZaloWebhook đọc lệnh /lienket <mã> và bỏ qua sự kiện khác", () => {
   const base = {
     event_name: "message.text.received",
-    message: { text: "0912345678", chat: { id: "abc123" } }
+    message: { text: "/lienket abcd-2345", chat: { id: "abc123" } }
   };
-  assert.deepEqual(parseZaloWebhook(base), { phone: "84912345678", chatId: "abc123" });
-  assert.deepEqual(parseZaloWebhook({ ...base, message: { ...base.message, text: "hello" } }), {
+  assert.deepEqual(parseZaloWebhook(base), { action: "link", code: "ABCD2345", chatId: "abc123" });
+  assert.deepEqual(parseZaloWebhook({ ...base, message: { ...base.message, text: "link ABCD2345" } }), {
+    action: "link", code: "ABCD2345", chatId: "abc123"
+  });
+  assert.deepEqual(parseZaloWebhook({ ...base, message: { ...base.message, text: "0912345678" } }), {
     action: "prompt", chatId: "abc123"
   });
   assert.equal(parseZaloWebhook({ ...base, event_name: "message.unsupported.received" }), null);
