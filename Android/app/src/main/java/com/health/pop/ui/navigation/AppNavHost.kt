@@ -212,8 +212,10 @@ fun AppNavHost(
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
     val currentUser by authRepository.currentUser.collectAsState()
+    // Học sinh mới tạo tài khoản phải xác minh số điện thoại trước khi dùng app.
+    val needsPhoneVerification = currentUser?.role == "STUDENT" && currentUser?.phoneVerified == false
     // Keep the survey full-height: the fixed tab bar can cover the last row of Likert choices.
-    val showBottomBar = currentRoute != Screen.Auth.route && currentUser != null
+    val showBottomBar = currentRoute != Screen.Auth.route && currentUser != null && !needsPhoneVerification
     // currentRoute là null ở khung hình đầu tiên; lúc đó nếu chưa đăng nhập thì điểm đến chính là màn Auth.
     val isAuthFullBleed = currentRoute == Screen.Auth.route || (currentRoute == null && currentUser == null)
 
@@ -529,7 +531,7 @@ fun AppNavHost(
 
             if (onboardingState != null) {
                 AnimatedVisibility(
-                    visible = onboardingState.isTourVisible && currentRoute != Screen.Auth.route,
+                    visible = onboardingState.isTourVisible && currentRoute != Screen.Auth.route && !needsPhoneVerification,
                     enter = fadeIn(animationSpec = tween(220)),
                     exit = fadeOut(animationSpec = tween(220))
                 ) {
@@ -546,6 +548,12 @@ fun AppNavHost(
                     Screen.Study.route -> navController.navigateToMainTab(Screen.Focus.route)
                     else -> showFocusLockedToast()
                 }
+            }
+
+            if (needsPhoneVerification) {
+                val phoneVm = popViewModel(key = "phone_otp_required") { PhoneOtpViewModel(authRepository) }
+                BackHandler(enabled = true) { }
+                PhoneOtpScreen(viewModel = phoneVm, onClose = {}, allowClose = false)
             }
 
             // Đặt cuối cùng để nằm trên mọi màn hình và chặn mọi thao tác bên dưới.

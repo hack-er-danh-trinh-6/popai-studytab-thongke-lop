@@ -345,7 +345,7 @@ router.get("/classes/:classId/requests", ...teacherOnly, async (req, res, next) 
     const klass = await loadOwnedClass(req, res);
     if (!klass) return;
     const result = await query(
-      `SELECT u.id, u.full_name, u.email, m.requested_at
+      `SELECT u.id, u.full_name, u.email, u.phone_number, m.requested_at
          FROM pop_class_members m JOIN pop_users u ON u.id = m.user_id
         WHERE m.class_id = $1 AND m.status = 'PENDING'
         ORDER BY m.requested_at`,
@@ -355,6 +355,7 @@ router.get("/classes/:classId/requests", ...teacherOnly, async (req, res, next) 
       userId: row.id,
       fullName: row.full_name,
       email: row.email,
+      phoneNumber: row.phone_number ?? null,
       requestedAt: row.requested_at.toISOString()
     })));
   } catch (error) {
@@ -438,7 +439,7 @@ router.get("/classes/:classId/students", ...teacherOnly, async (req, res, next) 
     const inactiveDays = inactiveThresholdDays();
     const now = Date.now();
     const result = await query(
-      `SELECT u.id, u.full_name, u.email, m.decided_at AS joined_at,
+      `SELECT u.id, u.full_name, u.email, u.phone_number, m.decided_at AS joined_at,
               COALESCE(SUM(f.actual_minutes) FILTER (WHERE f.status = 'COMPLETED'), 0)::int AS focus_minutes,
               COUNT(f.id) FILTER (WHERE f.status = 'COMPLETED')::int AS completed_sessions,
               COUNT(f.id)::int AS total_sessions,
@@ -463,6 +464,7 @@ router.get("/classes/:classId/students", ...teacherOnly, async (req, res, next) 
       userId: row.id,
       fullName: row.full_name,
       email: row.email,
+      phoneNumber: row.phone_number ?? null,
       joinedAt: row.joined_at.toISOString(),
       focusMinutes: row.focus_minutes,
       completedSessions: row.completed_sessions,
@@ -499,7 +501,7 @@ router.get("/classes/:classId/students/:userId/focus", ...teacherOnly, async (re
     const timeZone = validateTimeZone(req.query.timeZone);
     if (timeZone === null) return res.status(400).json({ message: "timeZone không hợp lệ." });
     const member = await query(
-      `SELECT u.id, u.full_name, u.email, m.decided_at
+      `SELECT u.id, u.full_name, u.email, u.phone_number, m.decided_at
          FROM pop_class_members m JOIN pop_users u ON u.id = m.user_id
         WHERE m.class_id = $1 AND m.user_id = $2 AND m.status = 'APPROVED'`,
       [klass.id, req.params.userId]
@@ -526,7 +528,7 @@ router.get("/classes/:classId/students/:userId/focus", ...teacherOnly, async (re
       )
     ]);
     return res.json({
-      student: { userId: student.id, fullName: student.full_name, email: student.email, joinedAt: student.decided_at.toISOString() },
+      student: { userId: student.id, fullName: student.full_name, email: student.email, phoneNumber: student.phone_number ?? null, joinedAt: student.decided_at.toISOString() },
       days,
       daily: daily.rows.map((row) => ({
         date: row.day,

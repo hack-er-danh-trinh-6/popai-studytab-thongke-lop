@@ -33,7 +33,8 @@ import com.health.pop.ui.common.rememberPopPalette
 @Composable
 fun PhoneOtpScreen(
     viewModel: PhoneOtpViewModel,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    allowClose: Boolean = true
 ) {
     val c = rememberPopPalette()
     val state by viewModel.uiState.collectAsState()
@@ -50,9 +51,11 @@ fun PhoneOtpScreen(
             else -> "Nhập số điện thoại để nhận mã OTP qua Zalo."
         },
         mood = if (state.verified) PopMood.Happy else PopMood.Happy,
-        heroActions = {
-            PopPillButton(text = "Đóng", c = c, onClick = onClose)
-        }
+        heroActions = if (allowClose) {
+            {
+                PopPillButton(text = "Đóng", c = c, onClick = onClose)
+            }
+        } else null
     ) {
         state.errorMessage?.let { PopErrorBanner(it, c) }
         state.message?.let { PopText(it, c.accent, 14, weight = FontWeight.Bold) }

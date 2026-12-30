@@ -148,7 +148,7 @@ router.get("/children", ...parentOnly, async (req, res, next) => {
     const thresholdDays = inactiveThresholdDays();
     const now = Date.now();
     const result = await query(
-      `SELECT u.id, u.full_name, u.last_seen_at, l.created_at AS linked_at
+      `SELECT u.id, u.full_name, u.phone_number, u.last_seen_at, l.created_at AS linked_at
          FROM pop_parent_links l JOIN pop_users u ON u.id = l.student_id
         WHERE l.parent_id = $1 AND l.revoked_at IS NULL
         ORDER BY u.full_name`,
@@ -161,6 +161,7 @@ router.get("/children", ...parentOnly, async (req, res, next) => {
         return {
           studentId: row.id,
           fullName: row.full_name,
+          phoneNumber: row.phone_number ?? null,
           linkedAt: row.linked_at.toISOString(),
           lastSeenAt: row.last_seen_at ? row.last_seen_at.toISOString() : null,
           presence: presence.status,
@@ -181,7 +182,7 @@ async function loadLinkedChild(req, res) {
     return null;
   }
   const found = await query(
-    `SELECT u.id, u.full_name, u.last_seen_at
+    `SELECT u.id, u.full_name, u.phone_number, u.last_seen_at
        FROM pop_parent_links l JOIN pop_users u ON u.id = l.student_id
       WHERE l.parent_id = $1 AND l.student_id = $2 AND l.revoked_at IS NULL`,
     [req.user.id, req.params.studentId]
@@ -251,7 +252,7 @@ router.get("/children/:studentId/summary", ...parentOnly, async (req, res, next)
     const thresholdDays = inactiveThresholdDays();
     const presence = presenceStatus(child.last_seen_at, Date.now(), thresholdDays);
     return res.json({
-      student: { studentId: child.id, fullName: child.full_name },
+      student: { studentId: child.id, fullName: child.full_name, phoneNumber: child.phone_number ?? null },
       days,
       classes: classes.rows.map((r) => ({ name: r.name, schoolName: r.school_name })),
       presence: {

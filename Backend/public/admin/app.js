@@ -417,6 +417,11 @@ function renderAddClass() {
 }
 
 // ----- tab: duyệt học sinh -----
+const displayPhone = (phone) => (phone && phone.startsWith("84") ? `0${phone.slice(2)}` : phone || "");
+const phoneCall = (phone) => phone
+  ? h("span", {}, h("span", { text: displayPhone(phone) }), " ", h("a", { href: `tel:+${phone}`, class: "call-link", text: "📞 Gọi" }))
+  : h("span", { class: "muted small", text: "Chưa xác thực" });
+
 function renderRequests(klass) {
   async function decide(userId, action, name) {
     try {
@@ -449,7 +454,7 @@ function renderRequests(klass) {
     h("div", { class: "row", style: "margin-top:.75rem; justify-content: space-between" },
       h("h3", { text: "Học sinh xin vào lớp" }), state.requests.length > 1 ? approveAll : null),
     h("div", { class: "list" }, state.requests.map((r) => h("div", { class: "item" },
-      h("div", {}, h("strong", { text: r.fullName }), h("div", { class: "muted small", text: `${r.email} · ${timeAgo(r.requestedAt)}` })),
+      h("div", {}, h("strong", { text: r.fullName }), h("div", { class: "muted small", text: `${r.email} · ${timeAgo(r.requestedAt)}` }), h("div", { class: "small" }, "SĐT: ", phoneCall(r.phoneNumber))),
       h("div", { class: "actions" },
         h("button", { type: "button", text: "Duyệt", onclick: () => decide(r.userId, "approve", r.fullName) }),
         h("button", { type: "button", class: "danger", text: "Từ chối", onclick: () => decide(r.userId, "reject", r.fullName) }))))));
@@ -633,13 +638,14 @@ function renderStudents(klass) {
     return h("div", {}, intro, h("div", { class: "empty", text: "Lớp chưa có học sinh nào được duyệt." }));
   }
   const table = h("div", { class: "table-wrap" }, h("table", {},
-    h("thead", {}, h("tr", {}, ["Học sinh", "Phút tập trung", "Phiên hoàn thành", "Ngày hoạt động", "Lần bị ngắt", "Tự đánh giá TB", "Hoạt động gần nhất", "Lần cuối mở app", "Phụ huynh"].map((t) => h("th", { text: t })))),
+    h("thead", {}, h("tr", {}, ["Học sinh", "Số điện thoại", "Phút tập trung", "Phiên hoàn thành", "Ngày hoạt động", "Lần bị ngắt", "Tự đánh giá TB", "Hoạt động gần nhất", "Lần cuối mở app", "Phụ huynh"].map((t) => h("th", { text: t })))),
     h("tbody", {}, data.students.map((s) => h("tr", {
       class: `clickable${s.userId === state.selectedStudentId ? " selected" : ""}`, tabindex: 0,
       onclick: () => loadStudentDetail(s.userId),
       onkeydown: (e) => { if (e.key === "Enter") loadStudentDetail(s.userId); }
     },
     h("td", {}, h("strong", { text: s.fullName }), h("div", { class: "muted small", text: s.email })),
+    h("td", {}, phoneCall(s.phoneNumber)),
     h("td", { text: String(s.focusMinutes) }),
     h("td", { text: String(s.completedSessions) }),
     h("td", { text: `${s.activeDays}/${data.days}` }),
@@ -679,7 +685,7 @@ function renderStudentDetail(klass) {
       h("td", {}, h("span", { class: `pill${s.status === "COMPLETED" ? " ok" : ""}`, text: statusLabel[s.status] || s.status })))))));
   return h("div", { class: "card", style: "margin-top:1rem" },
     h("div", { class: "row", style: "justify-content: space-between" },
-      h("div", {}, h("h3", { text: detail.student.fullName }), h("div", { class: "muted small", text: `${detail.student.email} · vào lớp ${fmtDateTime(detail.student.joinedAt)}` })),
+      h("div", {}, h("h3", { text: detail.student.fullName }), h("div", { class: "muted small", text: `${detail.student.email} · vào lớp ${fmtDateTime(detail.student.joinedAt)}` }), h("div", { class: "small" }, "SĐT: ", phoneCall(detail.student.phoneNumber))),
       h("button", { type: "button", class: "danger", text: "Xoá khỏi lớp", onclick: async () => {
         if (!confirm(`Xoá ${detail.student.fullName} khỏi lớp ${klass.name}?`)) return;
         try {

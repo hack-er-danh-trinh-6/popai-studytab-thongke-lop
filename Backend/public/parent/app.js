@@ -203,6 +203,8 @@ function stat(num, label) {
   return h("div", { class: "stat" }, h("div", { class: "num", text: num }), h("div", { class: "muted small", text: label }));
 }
 
+const displayPhone = (phone) => (phone && phone.startsWith("84") ? `0${phone.slice(2)}` : phone || "");
+
 function renderSummary(summary) {
   const t = summary.totals;
   const limit = summary.dailyVideoLimitMinutes;
@@ -210,8 +212,14 @@ function renderSummary(summary) {
     ? "Chưa có dữ liệu TikTok/YouTube từ máy của con trong kỳ này."
     : `Trung bình ${t.avgVideoPerReportedDay} phút/ngày trong ${t.reportedUsageDays} ngày có dữ liệu` +
       (limit !== null ? `; giới hạn con tự đặt là ${limit} phút/ngày, vượt ${t.daysOverLimit} ngày.` : ".");
+  const phone = summary.student?.phoneNumber;
   return h("div", { class: "container", style: "padding:0; margin-top:1rem" },
     presenceBanner(summary),
+    h("div", { class: "card" }, h("h3", { text: "Liên hệ " + (summary.student?.fullName || "học sinh") }),
+      phone
+        ? h("p", { style: "margin:.2rem 0" }, "Số điện thoại: ", h("strong", { text: displayPhone(phone) }), " ",
+            h("a", { href: `tel:+${phone}`, class: "call-link", text: "📞 Gọi điện" }))
+        : h("p", { class: "muted small", text: "Học sinh chưa xác thực số điện thoại." })),
     h("div", { class: "stats" },
       stat(fmtMinutes(t.focusMinutes), "Thời gian tập trung"),
       stat(String(t.completedSessions), "Phiên hoàn thành"),
