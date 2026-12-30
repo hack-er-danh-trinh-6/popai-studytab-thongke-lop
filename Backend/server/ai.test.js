@@ -139,7 +139,7 @@ test("formatActivityContext chứa số liệu thật của người dùng", () 
   assert.match(text, /100 phút/);
   assert.match(text, /95 phút\/ngày/);
   assert.match(text, /giới hạn video ngắn 60 phút/);
-  assert.match(text, /VN 3, PT 2\.4/);
+  assert.ok(!/Bài tự đánh giá|VN|PT|PB|TT/.test(text));
 });
 
 test("buildMessages tách dữ liệu khỏi chỉ dẫn và chặn giả mạo thẻ ngữ cảnh", () => {

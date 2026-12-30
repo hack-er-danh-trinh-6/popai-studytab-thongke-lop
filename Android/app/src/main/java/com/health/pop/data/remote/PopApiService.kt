@@ -8,11 +8,6 @@ import retrofit2.http.Query
 
 interface PopApiService {
 
-    @POST("api/mobile/v1/assessment/submit")
-    suspend fun submitAssessment(@Body submission: AssessmentSubmissionDto): Response<AssessmentResultDto>
-
-    @GET("api/mobile/v1/assessment/history")
-    suspend fun getAssessmentHistory(): Response<List<AssessmentResultDto>>
 
     @GET("api/mobile/v1/plan")
     suspend fun getPersonalPlan(): Response<PersonalPlanDto>

@@ -51,14 +51,12 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import com.health.pop.data.local.EncryptedChatHistoryStore
 import com.health.pop.data.local.InMemoryChatHistoryStore
 import com.health.pop.data.repository.AIRepository
-import com.health.pop.data.repository.AssessmentRepository
 import com.health.pop.data.repository.AuthRepository
 import com.health.pop.data.repository.ClassroomRepository
 import com.health.pop.data.repository.FocusRepository
 import com.health.pop.data.repository.JournalRepository
 import com.health.pop.data.repository.PlanRepository
 import com.health.pop.domain.model.AiMode
-import com.health.pop.domain.model.AssessmentPhase
 import com.health.pop.data.repository.ProgressRepository
 import com.health.pop.ui.ai.AIViewModel
 import com.health.pop.ui.ai.POPAIChatScreen
@@ -79,10 +77,6 @@ import com.health.pop.ui.onboarding.LocalOnboarding
 import com.health.pop.ui.onboarding.OnboardingState
 import com.health.pop.ui.onboarding.OnboardingTour
 import com.health.pop.ui.plan.PlanViewModel
-import com.health.pop.ui.prevention.AssessmentResultScreen
-import com.health.pop.ui.prevention.AssessmentScreen
-import com.health.pop.ui.prevention.PreventionScreen
-import com.health.pop.ui.prevention.PreventionViewModel
 import com.health.pop.ui.progress.ProgressScreen
 import com.health.pop.ui.progress.ProgressViewModel
 import com.health.pop.ui.study.StudyScreen
@@ -115,9 +109,6 @@ private val popPageRoutes = setOf(
     Screen.HomeworkAI.route,
     Screen.Progress.route,
     Screen.AI.route,
-    Screen.Prevention.route,
-    Screen.Assessment.route,
-    Screen.AssessmentResult.route,
     Screen.Classroom.route,
     Screen.Tracker.route,
     Screen.PhoneOtp.route
@@ -205,7 +196,6 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 fun AppNavHost(
     navController: NavHostController,
     authRepository: AuthRepository,
-    assessmentRepository: AssessmentRepository,
     planRepository: PlanRepository,
     focusRepository: FocusRepository,
     journalRepository: JournalRepository,
@@ -223,7 +213,7 @@ fun AppNavHost(
     val currentRoute = navBackStackEntry?.destination?.route
     val currentUser by authRepository.currentUser.collectAsState()
     // Keep the survey full-height: the fixed tab bar can cover the last row of Likert choices.
-    val showBottomBar = currentRoute != Screen.Auth.route && currentRoute != Screen.Assessment.route && currentUser != null
+    val showBottomBar = currentRoute != Screen.Auth.route && currentUser != null
     // currentRoute là null ở khung hình đầu tiên; lúc đó nếu chưa đăng nhập thì điểm đến chính là màn Auth.
     val isAuthFullBleed = currentRoute == Screen.Auth.route || (currentRoute == null && currentUser == null)
 
@@ -396,9 +386,6 @@ fun AppNavHost(
                             viewModel = vm,
                             onNavigateToFocus = { navController.navigateToMainTab(Screen.Focus.route) },
                             onNavigateToJournal = { navController.navigateToMainTab(Screen.Journal.route) },
-                            onNavigateToAssessment = {
-                                navController.navigate(Screen.Prevention.route) { launchSingleTop = true }
-                            },
                             onNavigateToPlan = { navController.navigateToMainTab(Screen.Plan.route) },
                             onNavigateToClassroom = {
                                 classSetupOnboarding = false
@@ -449,26 +436,6 @@ fun AppNavHost(
                                     navController.popBackStack()
                                 } else {
                                     navController.navigateToMainTab(Screen.Home.route)
-                                }
-                            }
-                        )
-                    }
-                    composable(Screen.Prevention.route) {
-                        val vm = popViewModel { PreventionViewModel(assessmentRepository) }
-                        PreventionScreen(viewModel = vm, onStartAssessment = { phase -> navController.navigate("assessment/${phase.code}") })
-                    }
-                    composable(Screen.Assessment.route, arguments = listOf(navArgument("phase") { type = NavType.StringType })) { entry ->
-                        val phase = runCatching { AssessmentPhase.valueOf(entry.arguments?.getString("phase").orEmpty()) }.getOrDefault(AssessmentPhase.PRE)
-                        val vm = popViewModel { PreventionViewModel(assessmentRepository, phase) }
-                        AssessmentScreen(viewModel = vm, phase = phase, onSubmitted = { navController.navigate(Screen.AssessmentResult.route) })
-                    }
-                    composable(Screen.AssessmentResult.route) {
-                        val vm = popViewModel { PreventionViewModel(assessmentRepository) }
-                        AssessmentResultScreen(
-                            viewModel = vm,
-                            onDone = {
-                                navController.navigate(Screen.Home.route) {
-                                    popUpTo(Screen.Home.route) { inclusive = true }
                                 }
                             }
                         )

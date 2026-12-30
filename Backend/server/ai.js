@@ -97,10 +97,6 @@ export function formatActivityContext(activity) {
   } else {
     lines.push("Người dùng chưa lưu kế hoạch cá nhân.");
   }
-  if (activity.assessment) {
-    const s = activity.assessment;
-    lines.push(`Bài tự đánh giá gần nhất (thang 1-5, chỉ để tự theo dõi): VN ${s.VN}, PT ${s.PT}, PB ${s.PB}, TT ${s.TT}.`);
-  }
   return lines.join("\n");
 }
 

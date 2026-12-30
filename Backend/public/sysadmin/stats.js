@@ -56,7 +56,6 @@ const MEMBER_STATUS_LABELS = { APPROVED: "Đã duyệt", PENDING: "Chờ duyệt
 const STATS_TABS = [
   ["overview", "Tổng quan"],
   ["users", "Người dùng"],
-  ["survey", "Khảo sát"],
   ["focus", "Tập trung"],
   ["journal", "Nhật ký & kế hoạch"],
   ["classes", "Lớp học"],
@@ -68,14 +67,10 @@ let statsRoot = null;
 function statsState() {
   if (!state.stats) {
     state.stats = {
-      range: 30, tab: "overview", overview: null, surveys: null, loading: false, error: null,
-      surveyLoading: false, surveyError: null,
-      surveyFilters: { phase: "", from: "", to: "", q: "" },
+      range: 30, tab: "overview", overview: null, loading: false, error: null,
       classSort: { key: "students", dir: "desc" },
       list: {
-        q: "", role: "", sort: "createdAt", dir: "desc", page: 1, pageSize: 20, data: null, loading: false, detail: null,
-        assessmentFrom: "2026-07-20", assessmentTo: "2026-07-30",
-        assessmentDraftFrom: "2026-07-20", assessmentDraftTo: "2026-07-30"
+        q: "", role: "", sort: "createdAt", dir: "desc", page: 1, pageSize: 20, data: null, loading: false, detail: null
       }
     };
   }
@@ -300,28 +295,13 @@ const twoLine = (main, sub) => h("div", {}, h("div", { text: main }), sub ? h("d
 async function loadStatsOverview() {
   const st = statsState();
   st.loading = true; st.error = null; paintStats();
-  const [overview, surveys] = await Promise.allSettled([
-    api(`/stats/overview?days=${st.range}`),
-    api("/stats/surveys")
-  ]);
-  if (overview.status === "fulfilled") st.overview = overview.value;
-  else if (!handleFatal(overview.reason)) st.error = overview.reason.message;
-  if (surveys.status === "fulfilled") { st.surveys = surveys.value; st.surveyError = null; }
-  else st.surveyError = surveys.reason?.message ?? "Không tải được dữ liệu khảo sát.";
-  st.loading = false;
-  paintStats();
-}
-
-async function loadSurveyData() {
-  const st = statsState();
-  st.surveyLoading = true; st.surveyError = null; paintStats();
   try {
-    st.surveys = await api("/stats/surveys");
+    st.overview = await api(`/stats/overview?days=${st.range}`);
+    st.error = null;
   } catch (error) {
-    if (!handleFatal(error)) st.surveyError = error.message;
-  } finally {
-    st.surveyLoading = false;
+    if (!handleFatal(error)) st.error = error.message;
   }
+  st.loading = false;
   paintStats();
 }
 
@@ -395,11 +375,10 @@ function overviewTab(o, st) {
       kpi("Hoạt động 30 ngày", fmtNum(u.active30), fmtPct(u.active30, u.total) + " tổng số"),
       kpi("Chưa có hoạt động nào", fmtNum(u.neverActive), "đã đăng ký nhưng chưa dùng"),
       kpi("Phút tập trung", fmtNum(o.focus.completedMinutes), `${fmtNum(o.focus.sessions)} phiên · ${o.days} ngày`),
-      kpi("Nhật ký đã ghi", fmtNum(o.journals.entries), `${fmtNum(o.journals.users)} người · ${o.days} ngày`),
-      kpi("Bài đánh giá", fmtNum(o.assessments.total), `${fmtNum(o.assessments.users)} người đã làm`)),
+      kpi("Nhật ký đã ghi", fmtNum(o.journals.entries), `${fmtNum(o.journals.users)} người · ${o.days} ngày`)),
     grid(2,
       card("Người dùng hoạt động mỗi ngày", lineChart({ labels: o.users.activePerDay.map((r) => dayLabel(r.day)), series: [{ name: "Người dùng hoạt động", values: series(u.activePerDay, "count"), color: 0 }], label: "Số người dùng hoạt động mỗi ngày" }),
-        "Hoạt động = có phiên tập trung, nhật ký hoặc bài đánh giá trong ngày. " + rangeNote(st)),
+        "Hoạt động = có phiên tập trung hoặc nhật ký trong ngày. " + rangeNote(st)),
       card("Đăng ký mới mỗi ngày", columnChart({ data: dayData(u.signupsPerDay, "count"), color: 1, unit: " người", label: "Số tài khoản đăng ký mới mỗi ngày" }), rangeNote(st))),
     grid(2,
       card("Phút tập trung hoàn thành mỗi ngày", columnChart({ data: dayData(o.focus.perDay, "minutes"), color: 4, unit: " phút", label: "Phút tập trung mỗi ngày" }), rangeNote(st)),
@@ -424,413 +403,6 @@ function usersTab(o) {
     grid(2,
       card("Đăng ký mới mỗi ngày", columnChart({ data: dayData(u.signupsPerDay, "count"), color: 1, unit: " người", label: "Đăng ký mới mỗi ngày" })),
       card("Phễu kích hoạt", hBarChart({ data: u.funnel, color: 5, label: "Phễu kích hoạt" }))));
-}
-
-// ---------- Tab Khảo sát ----------
-function surveyFilters() {
-  const st = statsState();
-  if (!st.surveyFilters) st.surveyFilters = { phase: "", from: "", to: "", q: "" };
-  return st.surveyFilters;
-}
-
-const surveyDay = (iso) => statsLocalIsoDate(iso);
-
-function meanOf(values) {
-  const clean = values.filter((value) => Number.isFinite(value));
-  return clean.length ? clean.reduce((sum, value) => sum + value, 0) / clean.length : null;
-}
-
-function buildSurveyStats(records) {
-  const participants = new Map();
-  const perQuestion = new Map(SURVEY_QUESTIONS.map((question) => [question.id, { PRE: [], POST: [] }]));
-  const studyGroup = new Map();
-  const grade = new Map();
-  const perDay = new Map();
-  const phaseScores = { PRE: new Map(), POST: new Map() };
-  let dgAnswers = 0;
-  records.forEach((record) => {
-    const phase = record.phase === "POST" ? "POST" : "PRE";
-    const key = record.userId || record.email || record.id;
-    const entry = participants.get(key) ?? { pre: false, post: false };
-    entry[phase === "POST" ? "post" : "pre"] = true;
-    participants.set(key, entry);
-    const day = surveyDay(record.completedAt);
-    if (day) {
-      const bucket = perDay.get(day) ?? { day, pre: 0, post: 0 };
-      bucket[phase === "POST" ? "post" : "pre"] += 1;
-      perDay.set(day, bucket);
-    }
-    const groupLabel = String(record.profile?.studyGroup ?? "").trim() || "Chưa chọn";
-    studyGroup.set(groupLabel, (studyGroup.get(groupLabel) ?? 0) + 1);
-    const gradeLabel = String(record.profile?.grade ?? "").trim() || "Chưa chọn";
-    grade.set(gradeLabel, (grade.get(gradeLabel) ?? 0) + 1);
-    (record.answers ?? []).forEach((answer) => {
-      const score = Number(answer.score);
-      if (!Number.isFinite(score)) return;
-      if (String(answer.questionId ?? "").startsWith("DG")) dgAnswers += 1;
-      const slot = perQuestion.get(answer.questionId);
-      if (slot) slot[phase].push(score);
-    });
-    SURVEY_GROUPS.forEach((group) => {
-      const value = Number(record.scores?.[group]);
-      if (!Number.isFinite(value)) return;
-      const list = phaseScores[phase].get(group) ?? [];
-      list.push(value);
-      phaseScores[phase].set(group, list);
-    });
-  });
-  const averages = (phase) => Object.fromEntries(SURVEY_GROUPS.map((group) => [group, meanOf(phaseScores[phase].get(group) ?? [])]));
-  const participantList = [...participants.values()];
-  return {
-    total: records.length,
-    phases: { PRE: records.filter((record) => record.phase !== "POST").length, POST: records.filter((record) => record.phase === "POST").length },
-    participants: participantList.length,
-    both: participantList.filter((entry) => entry.pre && entry.post).length,
-    preOnly: participantList.filter((entry) => entry.pre && !entry.post).length,
-    postOnly: participantList.filter((entry) => !entry.pre && entry.post).length,
-    dgAnswers,
-    averages: { PRE: averages("PRE"), POST: averages("POST") },
-    perQuestion: SURVEY_QUESTIONS.map((question) => ({
-      id: question.id, group: question.group, text: question.text,
-      PRE: perQuestion.get(question.id).PRE, POST: perQuestion.get(question.id).POST
-    })),
-    studyGroup: [...studyGroup.entries()].map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count),
-    grade: [...grade.entries()].map(([label, count]) => ({ label, count })).sort((a, b) => a.label.localeCompare(b.label, "vi")),
-    perDay: [...perDay.values()].sort((a, b) => (a.day < b.day ? -1 : 1))
-  };
-}
-
-/** Cột ghép: so sánh hai đợt cho từng nhóm chỉ số. */
-function groupedBarChart({ rows, series, maxValue = 5, format = fmtDec, label }) {
-  if (!rows.length) return emptyNote();
-  const W = 460; const H = 230; const L = 42; const R = 10; const T = 12; const B = 46;
-  const iw = W - L - R; const ih = H - T - B;
-  const max = maxValue ?? niceMax(Math.max(...rows.flatMap((row) => row.values.filter((value) => Number.isFinite(value))), 1));
-  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img", "aria-label": label });
-  for (const tick of axisTicks(max)) {
-    const y = T + ih - (ih * tick) / max;
-    svg.append(svgEl("line", { x1: L, x2: W - R, y1: y, y2: y, class: "grid" }));
-    svg.append(svgEl("text", { x: L - 6, y: y + 4, "text-anchor": "end", class: "ax", text: format(tick) }));
-  }
-  const bandW = iw / rows.length;
-  const barW = Math.min(28, (bandW - 14) / Math.max(1, series.length));
-  rows.forEach((row, index) => {
-    const center = L + index * bandW + bandW / 2;
-    const startX = center - (barW * series.length) / 2;
-    series.forEach((item, seriesIndex) => {
-      const value = row.values[seriesIndex];
-      if (!Number.isFinite(value)) return;
-      const height = (ih * value) / max;
-      svg.append(svgEl("rect", {
-        x: startX + seriesIndex * barW, y: T + ih - height,
-        width: Math.max(1, barW - 3), height, rx: 2, class: `f${item.color ?? seriesIndex}`
-      }, tip(`${row.title ?? row.label} · ${item.name}: ${format(value)}`)));
-    });
-    svg.append(svgEl("text", { x: center, y: T + ih + 16, "text-anchor": "middle", class: "ax label", text: row.label }));
-  });
-  return svg;
-}
-
-function wrapCanvasText(ctx, text, x, y, maxWidth, lineHeight) {
-  const words = String(text ?? "").split(/\s+/);
-  let line = "";
-  for (const word of words) {
-    const next = line ? `${line} ${word}` : word;
-    if (line && ctx.measureText(next).width > maxWidth) {
-      ctx.fillText(line, x, y);
-      y += lineHeight;
-      line = word;
-    } else line = next;
-  }
-  if (line) { ctx.fillText(line, x, y); y += lineHeight; }
-  return y;
-}
-
-function inlineSvgStyles(svg) {
-  const clone = svg.cloneNode(true);
-  const elements = [clone, ...clone.querySelectorAll("*")];
-  const originals = [svg, ...svg.querySelectorAll("*")];
-  const properties = ["fill", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin", "font-family", "font-size", "font-weight", "text-anchor", "opacity"];
-  elements.forEach((element, index) => {
-    if (!(element instanceof SVGElement)) return;
-    const original = originals[index];
-    if (!original) return;
-    const style = getComputedStyle(original);
-    properties.forEach((property) => {
-      const value = style.getPropertyValue(property);
-      if (value) element.style.setProperty(property, value);
-    });
-  });
-  clone.setAttribute("xmlns", SVG_NS);
-  return clone;
-}
-
-async function exportChartPng(svg, { title, explanation, filename }) {
-  if (!svg) return toast("Biểu đồ này chưa có dữ liệu để xuất.", true);
-  const cloned = inlineSvgStyles(svg);
-  const viewBox = (cloned.getAttribute("viewBox") || "0 0 640 220").split(/[ ,]+/).map(Number);
-  const sourceWidth = viewBox[2] || 640;
-  const sourceHeight = viewBox[3] || 220;
-  const width = 1440;
-  const margin = 64;
-  const chartWidth = width - margin * 2;
-  const scale = chartWidth / sourceWidth;
-  const chartHeight = Math.round(sourceHeight * scale);
-  const dpr = 1;
-  const canvas = document.createElement("canvas");
-  canvas.width = width * dpr;
-  let ctx = canvas.getContext("2d");
-  if (!ctx) return toast("Trình duyệt không hỗ trợ xuất ảnh PNG.", true);
-  ctx.font = "600 22px system-ui, sans-serif";
-  const explanationLines = Math.max(1, Math.ceil(ctx.measureText(explanation).width / chartWidth));
-  const metadata = `Xuất lúc ${fmtDateTime(new Date().toISOString())} · Múi giờ: ${state.stats?.overview?.timeZone || "múi giờ thiết bị"}`;
-  const metadataLines = Math.max(1, Math.ceil(ctx.measureText(metadata).width / chartWidth));
-  const headerHeight = 178 + (explanationLines + metadataLines) * 34;
-  canvas.height = (headerHeight + chartHeight + margin) * dpr;
-  ctx = canvas.getContext("2d");
-  ctx.scale(dpr, dpr);
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(0, 0, width, canvas.height / dpr);
-  ctx.fillStyle = "#28243d";
-  ctx.font = "700 34px system-ui, sans-serif";
-  ctx.fillText(title, margin, 58);
-  ctx.fillStyle = "#5b5870";
-  ctx.font = "600 22px system-ui, sans-serif";
-  let textY = wrapCanvasText(ctx, explanation, margin, 102, chartWidth, 32);
-  ctx.font = "18px system-ui, sans-serif";
-  ctx.fillStyle = "#747187";
-  textY = wrapCanvasText(ctx, metadata, margin, textY + 8, chartWidth, 27);
-  const svgText = new XMLSerializer().serializeToString(cloned);
-  const svgUrl = URL.createObjectURL(new Blob([svgText], { type: "image/svg+xml;charset=utf-8" }));
-  const image = new Image();
-  try {
-    await new Promise((resolve, reject) => {
-      image.onload = resolve;
-      image.onerror = () => reject(new Error("Không thể kết xuất biểu đồ SVG."));
-      image.src = svgUrl;
-    });
-    ctx.drawImage(image, margin, headerHeight, chartWidth, chartHeight);
-  } catch (error) {
-    console.error("PNG chart export failed", error);
-    return toast("Không xuất được biểu đồ PNG. Hãy thử lại bằng trình duyệt khác.", true);
-  } finally {
-    URL.revokeObjectURL(svgUrl);
-  }
-  const pngBlob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
-  if (!pngBlob) return toast("Không tạo được tệp PNG.", true);
-  const pngUrl = URL.createObjectURL(pngBlob);
-  const link = h("a", { href: pngUrl, download: filename });
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(pngUrl), 1000);
-}
-
-function chartCardPng(title, body, note, explanation, filename) {
-  const section = card(title, body, note);
-  const svg = section.querySelector("svg.chart, svg.donut");
-  const exportButton = h("button", {
-    class: "ghost chart-export", type: "button", text: "Xuất biểu đồ PNG",
-    disabled: !svg,
-    "aria-label": `Xuất biểu đồ ${title} thành PNG có chú giải`,
-    onclick: () => exportChartPng(svg, { title, explanation, filename })
-  });
-  section.append(h("div", { class: "chart-export-actions" }, exportButton));
-  return section;
-}
-
-function miniDistribution(counts) {
-  const total = counts.reduce((sum, value) => sum + value, 0);
-  if (!total) return h("span", { class: "muted small", text: "—" });
-  return h("div", { class: "mini-dist" },
-    counts.map((count, index) => h("span", {
-      class: "bg0", style: `width:${(count / total) * 100}%;opacity:${0.22 + index * 0.18}`,
-      title: `Mức ${index + 1}: ${count} lượt`
-    })));
-}
-
-function filterSurveyRecords(records, filters) {
-  const query = String(filters.q ?? "").trim().toLowerCase();
-  return records.filter((record) => {
-    if (filters.phase && record.phase !== filters.phase) return false;
-    const day = surveyDay(record.completedAt);
-    if (filters.from && (!day || day < filters.from)) return false;
-    if (filters.to && (!day || day > filters.to)) return false;
-    if (query) {
-      const haystack = `${record.fullName ?? ""} ${record.email ?? ""} ${record.className ?? ""}`.toLowerCase();
-      if (!haystack.includes(query)) return false;
-    }
-    return true;
-  });
-}
-
-function surveyRecordDetail(record, columnCount) {
-  const answerMap = new Map((record.answers ?? []).map((answer) => [answer.questionId, answer.score]));
-  const answers = h("div", { class: "answer-grid" }, SURVEY_QUESTIONS.map((question) => {
-    const score = answerMap.get(question.id);
-    return h("div", { class: `answer-item${Number.isFinite(Number(score)) ? "" : " missing"}` },
-      h("div", { class: "answer-head" }, h("strong", { text: question.id }), h("span", { text: Number.isFinite(Number(score)) ? `${score}/5` : "—" })),
-      h("div", { class: "muted small", text: question.text }));
-  }));
-  const openEntries = Object.entries(record.openAnswers ?? {}).filter(([, value]) => String(value ?? "").trim().length > 0);
-  const open = openEntries.length
-    ? h("ul", { class: "plain open-list" }, openEntries.map(([key, value]) => h("li", {},
-      h("strong", { text: `${OPEN_ANSWER_LABELS[key] ?? key}: ` }), value)))
-    : h("p", { class: "muted small", text: "Không có câu trả lời mở." });
-  return h("tr", { class: "detail-row", hidden: true },
-    h("td", { colspan: String(columnCount) },
-      h("div", { class: "detail-body" },
-        h("p", { class: "muted small", text: `Nhóm: ${record.profile?.studyGroup || "—"} · Khối: ${record.profile?.grade || "—"} · Giới tính: ${record.profile?.gender || "—"}` }),
-        h("h4", { text: "Câu trả lời 1–5" }), answers,
-        h("h4", { text: "Câu trả lời mở" }), open)));
-}
-
-function exportSurveyCsv(records) {
-  const headers = ["Họ tên", "Email", "Lớp", "Đợt", "Nhóm", "Khối", "Giới tính",
-    ...SURVEY_QUESTIONS.map((question) => question.id),
-    ...Object.values(OPEN_ANSWER_LABELS), "Thời điểm"];
-  const rows = records.map((record) => {
-    const answerMap = new Map((record.answers ?? []).map((answer) => [answer.questionId, answer.score]));
-    return [record.fullName, record.email, record.className ?? "", SURVEY_PHASE_LABELS[record.phase] ?? record.phase,
-      record.profile?.studyGroup ?? "", record.profile?.grade ?? "", record.profile?.gender ?? "",
-      ...SURVEY_QUESTIONS.map((question) => answerMap.get(question.id) ?? ""),
-      ...Object.keys(OPEN_ANSWER_LABELS).map((key) => record.openAnswers?.[key] ?? ""),
-      fmtDateTime(record.completedAt)];
-  });
-  const csv = statsCsv(headers, rows);
-  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-  const link = h("a", { href: url, download: `pop-ai-khao-sat-${new Date().toISOString().slice(0, 10)}.csv` });
-  document.body.append(link); link.click(); link.remove();
-}
-
-function surveyRecordsCard(records) {
-  const filters = surveyFilters();
-  const phaseSelect = h("select", { id: "surveyPhase" },
-    [["", "Tất cả đợt"], ["PRE", "Trước thực nghiệm"], ["POST", "Sau thực nghiệm"]]
-      .map(([value, label]) => h("option", { value, text: label, selected: filters.phase === value })));
-  const searchInput = h("input", { id: "surveySearch", type: "text", value: filters.q, placeholder: "Tên, email hoặc lớp" });
-  const fromInput = h("input", { id: "surveyFrom", type: "date", value: filters.from });
-  const toInput = h("input", { id: "surveyTo", type: "date", value: filters.to });
-  const apply = () => {
-    const next = {
-      phase: phaseSelect.value, q: searchInput.value.trim(),
-      from: fromInput.value, to: toInput.value
-    };
-    if (next.from && next.to && next.from > next.to) return toast("Ngày bắt đầu không được sau ngày kết thúc.", true);
-    Object.assign(filters, next);
-    paintStats();
-  };
-  const filtered = filterSurveyRecords(records, filters);
-  const shown = filtered.slice(0, 300);
-  const columns = ["Người dùng", "Đợt", "Nhóm", "Khối", ...SURVEY_GROUPS, "Thời điểm"];
-  const body = shown.map((record) => {
-    const main = h("tr", { class: "clickable" },
-      h("td", {}, h("strong", { text: record.fullName ?? "—" }), h("div", { class: "muted small", text: `${record.email ?? ""}${record.className ? ` · ${record.className}` : ""}` })),
-      h("td", { class: "nowrap" }, h("span", { class: "pill", text: SURVEY_PHASE_LABELS[record.phase] ?? record.phase })),
-      h("td", { text: record.profile?.studyGroup || "—" }),
-      h("td", { text: record.profile?.grade || "—" }),
-      ...SURVEY_GROUPS.map((group) => h("td", { class: "num", text: fmtDec(record.scores?.[group]) })),
-      h("td", { class: "nowrap", text: fmtDateTime(record.completedAt) }));
-    const detail = surveyRecordDetail(record, columns.length);
-    main.addEventListener("click", () => { detail.hidden = !detail.hidden; });
-    return [main, detail];
-  });
-  const toolbar = h("div", { class: "row survey-toolbar" },
-    h("div", { class: "grow" }, h("label", { for: "surveySearch", text: "Tìm kiếm" }), searchInput),
-    h("div", {}, h("label", { for: "surveyPhase", text: "Đợt" }), phaseSelect),
-    h("div", {}, h("label", { for: "surveyFrom", text: "Từ ngày" }), fromInput),
-    h("div", {}, h("label", { for: "surveyTo", text: "Đến ngày" }), toInput),
-    h("button", { class: "secondary", type: "button", text: "Áp dụng", onclick: apply }),
-    h("button", { class: "ghost", type: "button", text: "Xóa lọc", onclick: () => {
-      Object.assign(filters, { phase: "", q: "", from: "", to: "" });
-      paintStats();
-    } }),
-    h("button", { class: "ghost", type: "button", text: "Xuất CSV", onclick: () => exportSurveyCsv(filtered) }));
-  return h("section", { class: "card chart-card" },
-    h("h3", { text: "Dữ liệu từng phiếu khảo sát" }),
-    h("p", { class: "muted small", text: `Hiển thị ${fmtNum(shown.length)}/${fmtNum(filtered.length)} phiếu sau lọc (tổng ${fmtNum(records.length)}). Nhấn một dòng để xem toàn bộ câu trả lời và phần trả lời mở.` }),
-    toolbar,
-    h("div", { class: "table-wrap" }, h("table", { class: "data" },
-      h("thead", {}, h("tr", {}, columns.map((label) => h("th", { text: label })))),
-      h("tbody", {}, body.length ? body.flat() : h("tr", {}, h("td", { colspan: String(columns.length), class: "empty", text: "Không có phiếu nào khớp bộ lọc." })))))
-  );
-}
-
-function surveyTab(st) {
-  const survey = st.surveys;
-  if (!survey) {
-    return h("div", { class: "stack" },
-      h("p", { class: "empty", text: st.surveyLoading ? "Đang tải dữ liệu khảo sát…" : "Chưa có dữ liệu khảo sát để hiển thị." }),
-      st.surveyError ? h("div", { class: "error", text: st.surveyError }) : null,
-      h("button", { class: "secondary", type: "button", text: "Tải lại dữ liệu khảo sát", disabled: st.surveyLoading, onclick: () => loadSurveyData() }));
-  }
-  const records = survey.records ?? [];
-  const stats = buildSurveyStats(records);
-  const totalUsers = st.overview?.users?.total ?? 0;
-  const avgRows = SURVEY_GROUPS.map((group) => ({
-    label: group,
-    title: GROUP_NAMES[group] ?? "Đánh giá mô hình",
-    values: [stats.averages.PRE[group], stats.averages.POST[group]]
-  }));
-  const questionRows = stats.perQuestion.map((question) => {
-    const pre = meanOf(question.PRE);
-    const post = meanOf(question.POST);
-    const delta = pre !== null && post !== null ? post - pre : null;
-    return h("tr", {},
-      h("td", { class: "nowrap" }, h("strong", { text: question.id })),
-      h("td", { text: question.text }),
-      h("td", { class: "num", text: pre === null ? "—" : fmtDec(pre) }),
-      h("td", { class: "num", text: post === null ? "—" : fmtDec(post) }),
-      h("td", { class: "num" }, delta === null ? "—" : h("span", {
-        class: delta === 0 ? "muted" : delta > 0 ? "delta-up" : "delta-down",
-        text: `${delta > 0 ? "+" : ""}${fmtDec(delta)}`
-      })),
-      h("td", { text: `${question.PRE.length}/${question.POST.length}` }),
-      h("td", {}, miniDistribution(question.POST.length ? question.POST : question.PRE)));
-  });
-  return h("div", { class: "stack" },
-    kpiRow(
-      kpi("Tổng phiếu", fmtNum(stats.total), `${fmtNum(stats.participants)} người tham gia`),
-      kpi("Phiếu trước", fmtNum(stats.phases.PRE), `${fmtNum(stats.preOnly)} người chỉ làm trước`),
-      kpi("Phiếu sau", fmtNum(stats.phases.POST), `${fmtNum(stats.postOnly)} người chỉ làm sau`),
-      kpi("Làm đủ 2 đợt", fmtNum(stats.both), fmtPct(stats.both, stats.participants || 0) + " người tham gia"),
-      kpi("Câu trả lời DG", fmtNum(stats.dgAnswers), "chỉ nhóm thực nghiệm"),
-      kpi("Người đã làm", fmtNum(stats.participants), totalUsers ? fmtPct(stats.participants, totalUsers) + " tổng người dùng" : "trên toàn hệ thống")),
-    grid(2,
-      chartCardPng("Điểm trung bình trước và sau theo nhóm",
-        h("div", {}, groupedBarChart({ rows: avgRows, series: [{ name: "Trước", color: 0 }, { name: "Sau", color: 1 }], maxValue: 5, label: "Điểm trung bình trước và sau thực nghiệm theo nhóm" }),
-          legendLine([{ name: "Trước thực nghiệm", color: 0 }, { name: "Sau thực nghiệm", color: 1 }])),
-        "Thang 1–5. DG chỉ có ở phiếu sau của nhóm thực nghiệm.",
-        "Mỗi cột là điểm trung bình các câu trong nhóm trên thang 1–5. So sánh cột xanh lá (sau) với tím (trước) để xem mức thay đổi mô tả; đây không tự chứng minh quan hệ nhân quả. Mã nhóm: VN = thói quen xem video ngắn; PT = phụ thuộc thiết bị số; PB = phân mảnh chú ý; TT = tập trung sâu; DG = đánh giá mô hình P.O.P (chỉ khảo sát sau, nhóm thực nghiệm).",
-        "popai-diem-trung-binh-truoc-sau.png"),
-      chartCardPng("Số phiếu theo ngày",
-        stats.perDay.length
-          ? h("div", {}, lineChart({
-              labels: stats.perDay.map((row) => dayLabel(row.day)),
-              series: [{ name: "Trước", values: stats.perDay.map((row) => row.pre), color: 0 },
-                { name: "Sau", values: stats.perDay.map((row) => row.post), color: 1 }],
-              label: "Số phiếu khảo sát theo ngày"
-            }), legendLine([{ name: "Trước thực nghiệm", color: 0 }, { name: "Sau thực nghiệm", color: 1 }]))
-          : emptyNote(),
-        "Tính theo ngày địa phương của thời điểm nộp phiếu.",
-        "Trục ngang là ngày địa phương, trục dọc là số phiếu đã nộp. Đường tím biểu thị phiếu trước thực nghiệm; đường xanh lá biểu thị phiếu sau. Mỗi phiếu được đếm theo thời điểm hoàn tất được lưu trên hệ thống.",
-        "popai-so-phieu-theo-ngay.png")),
-    grid(2,
-      chartCardPng("Nhóm thực nghiệm và đối chứng", donutChart({ data: stats.studyGroup, label: "Phân bố nhóm thực nghiệm và đối chứng" }),
-        "Theo thông tin người dùng khai trong phiếu sau.",
-        "Biểu đồ thể hiện số phiếu theo nhóm thực nghiệm/đối chứng như người tham gia khai trong thông tin khảo sát. Đây là số phiếu, không phải số người duy nhất; một người có thể đóng góp phiếu ở hai đợt.",
-        "popai-nhom-thuc-nghiem-doi-chung.png"),
-      chartCardPng("Phân bố theo khối lớp", hBarChart({ data: stats.grade, color: 2, unit: " phiếu", label: "Số phiếu theo khối lớp" }),
-        "Tổng hợp từ thông tin chung của phiếu.",
-        "Mỗi thanh cho biết số phiếu được ghi nhận ở từng khối lớp theo thông tin người trả lời khai. Nhóm ‘Chưa chọn’ gồm phiếu không có thông tin khối lớp.",
-        "popai-phan-bo-khoi-lop.png")),
-    h("section", { class: "card chart-card" },
-      h("h3", { text: "Thống kê từng câu hỏi" }),
-      h("p", { class: "muted small", text: "Điểm trung bình mỗi câu (1–5), chênh lệch sau − trước và phân bố mức trả lời. Số trong cột cuối là số lượt trả lời trước/sau." }),
-      h("div", { class: "table-wrap" }, h("table", { class: "data" },
-        h("thead", {}, h("tr", {}, ["Câu", "Nội dung", "TB trước", "TB sau", "Chênh lệch", "Lượt", "Phân bố"].map((label) => h("th", { text: label })))),
-        h("tbody", {}, questionRows)))),
-    surveyRecordsCard(records));
 }
 
 function focusTab(o, st) {
@@ -938,7 +510,6 @@ function paintUserResults() {
     { key: "class", label: "Lớp / Trường", render: (u) => (u.className ? twoLine(u.className, u.schoolName) : "—") },
     { key: "createdAt", label: "Ngày tạo", sort: true, align: "nowrap", render: (u) => fmtDateTime(u.createdAt, false) },
     { key: "lastActive", label: "Hoạt động gần nhất", sort: true, align: "nowrap", render: (u) => fmtDateTime(u.lastActive) },
-    { key: "assessments", label: "Đánh giá", sort: true, align: "num", render: (u) => twoLine(fmtNum(u.assessmentCount), u.latestScores ? scoreText(u.latestScores) : null) },
     { key: "focusMinutes", label: "Phút tập trung", sort: true, align: "num", render: (u) => fmtNum(u.focusMinutes) },
     { key: "completedSessions", label: "Phiên xong", sort: true, align: "num", render: (u) => `${fmtNum(u.completedSessions)} / ${fmtNum(u.focusSessions)}` },
     { key: "journalDays", label: "Ngày nhật ký", sort: true, align: "num", render: (u) => fmtNum(u.journalDays) },
@@ -970,32 +541,6 @@ function paintUserResults() {
 function renderUserDetail(list) {
   const d = list.detail; const u = d.user;
   const labels = d.focusPerDay.map((r) => dayLabel(r.day));
-  const assessmentRows = d.assessments.filter((row) => {
-    const day = statsLocalIsoDate(row.completedAt);
-    return day && (!list.assessmentFrom || day >= list.assessmentFrom) && (!list.assessmentTo || day <= list.assessmentTo);
-  });
-  const fromInput = h("input", { id: "assessmentDateFrom", type: "date", value: list.assessmentDraftFrom });
-  const toInput = h("input", { id: "assessmentDateTo", type: "date", value: list.assessmentDraftTo });
-  fromInput.addEventListener("change", () => { list.assessmentDraftFrom = fromInput.value; });
-  toInput.addEventListener("change", () => { list.assessmentDraftTo = toInput.value; });
-  const dateFilter = h("div", { class: "row survey-date-filter" },
-    h("div", { class: "grow" }, h("label", { for: "assessmentDateFrom", text: "Từ ngày" }), fromInput),
-    h("div", { class: "grow" }, h("label", { for: "assessmentDateTo", text: "Đến ngày" }), toInput),
-    h("button", { class: "secondary", type: "button", text: "Lọc ngày", onclick: () => {
-      const from = list.assessmentDraftFrom;
-      const to = list.assessmentDraftTo;
-      if (from && to && from > to) return toast("Ngày bắt đầu không được sau ngày kết thúc.", true);
-      list.assessmentFrom = from;
-      list.assessmentTo = to;
-      paintUserResults();
-    } }),
-    h("button", { class: "ghost", type: "button", text: "Tất cả", onclick: () => {
-      list.assessmentFrom = "";
-      list.assessmentTo = "";
-      list.assessmentDraftFrom = "";
-      list.assessmentDraftTo = "";
-      paintUserResults();
-    } }));
   const planText = d.plan
     ? `Giới hạn video ${fmtMin(d.plan.dailyShortVideoLimitMinutes)}/ngày · phiên ${fmtMin(d.plan.sessionDurationMinutes)} · mục tiêu ${d.plan.targetDays} ngày · theo dõi: ${d.plan.trackedPlatforms.join(", ") || "—"}`
     : "Chưa lập kế hoạch.";
@@ -1012,16 +557,7 @@ function renderUserDetail(list) {
       card("Nhật ký 30 ngày", h("div", {},
         lineChart({ labels, series: [{ name: "Video ngắn", values: d.journalPerDay.map((r) => r.video), color: 3 }, { name: "Tập trung", values: d.journalPerDay.map((r) => r.focus), color: 1 }], label: "Phút video ngắn và tập trung theo nhật ký 30 ngày" }),
         legendLine([{ name: "Video ngắn", color: 3 }, { name: "Tập trung", color: 1 }])))),
-    h("h3", { text: "Lịch sử đánh giá" }),
-    h("p", { class: "muted small", text: "Bộ lọc dùng ngày địa phương theo múi giờ thống kê; thời điểm gốc của phiếu không bị thay đổi." }),
-    dateFilter,
-    h("p", { class: "muted small", text: `Hiển thị ${assessmentRows.length}/${d.assessments.length} phiếu trong kết quả đã tải.` }),
-    dataTable({
-      columns: [{ key: "completedAt", label: "Thời điểm", render: (r) => fmtDateTime(r.completedAt) },
-        ...GROUP_KEYS.map((key) => ({ key, label: key, align: "num", render: (r) => fmtDec(r.scores?.[key]) }))],
-      rows: assessmentRows,
-      empty: d.assessments.length ? "Không có phiếu nào trong khoảng ngày đã chọn." : "Chưa làm bài đánh giá nào."
-    }));
+    );
 }
 
 // ---------- Khung trang ----------
@@ -1045,7 +581,6 @@ function paintStats() {
 
   let content;
   if (st.tab === "list") content = listTab();
-  else if (st.tab === "survey") content = surveyTab(st);
   else if (st.error) content = h("div", { class: "error", text: st.error });
   else if (!st.overview) content = h("p", { class: "empty", text: "Đang tải số liệu…" });
   else {

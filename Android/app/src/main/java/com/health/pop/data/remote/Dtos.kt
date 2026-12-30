@@ -48,28 +48,6 @@ data class PhoneVerifyResponseDto(
     val phoneVerified: Boolean = false
 )
 
-data class AssessmentAnswerDto(
-    val questionId: String,
-    val score: Int
-)
-
-data class AssessmentSubmissionDto(
-    val answers: List<AssessmentAnswerDto>,
-    val phase: String = "PRE",
-    val profile: Map<String, String> = emptyMap(),
-    val openAnswers: Map<String, String> = emptyMap()
-)
-
-data class AssessmentResultDto(
-    val id: String,
-    val completedAt: String,
-    val phase: String = "PRE",
-    val scores: Map<String, Float>,
-    val profile: Map<String, String> = emptyMap(),
-    val openAnswers: Map<String, String> = emptyMap(),
-    val note: String
-)
-
 data class PersonalPlanDto(
     val dailyShortVideoLimitMinutes: Int,
     val trackedPlatforms: List<String>,

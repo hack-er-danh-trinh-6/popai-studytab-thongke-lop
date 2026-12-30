@@ -85,7 +85,6 @@ fun TodayHomeScreen(
     viewModel: HomeViewModel,
     onNavigateToFocus: () -> Unit,
     onNavigateToJournal: () -> Unit,
-    onNavigateToAssessment: () -> Unit,
     onNavigateToPlan: () -> Unit,
     onNavigateToClassroom: () -> Unit,
     onNavigateToTracker: () -> Unit,
@@ -459,16 +458,6 @@ fun TodayHomeScreen(
                 onClick = onNavigateToTracker
             )
 
-            LinkCard(
-                c = c,
-                emoji = "🧠",
-                badgeColor = PopMint,
-                title = "Hiểu thêm về sự chú ý",
-                subtitle = "Bài tự đánh giá ngắn · 20 câu",
-                clickLabel = "Mở bài đánh giá",
-                fill = PopMint.copy(alpha = 0.22f).compositeOver(c.card),
-                onClick = onNavigateToAssessment
-            )
         }
     }
 }

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
 import { pool, query } from "../db.js";
-import { FOCUS_STREAK_MINUTES, computeStreak, formatJournalDate, parseJournalDate, scoreSurvey, SURVEY_PHASES } from "../domain.js";
+import { FOCUS_STREAK_MINUTES, computeStreak, formatJournalDate, parseJournalDate } from "../domain.js";
 import { buildReflectionContext, requestAdvice } from "../ai.js";
 import { loadActivityContext, loadJournalForDate, resolveTimeZone } from "../aiContext.js";
 import { requireAuth } from "../security.js";
@@ -62,97 +62,6 @@ const homeworkLimiter = rateLimit({
 const validStringArray = (value, maxItems = 20, maxLength = 200) =>
   Array.isArray(value) && value.length <= maxItems &&
   value.every((entry) => typeof entry === "string" && entry.trim().length <= maxLength);
-
-const validPhase = (phase) => phase === SURVEY_PHASES.PRE || phase === SURVEY_PHASES.POST;
-const cleanJsonObject = (value, maxKeys = 20, maxValueLength = 1000) => {
-  if (value === undefined) return {};
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const entries = Object.entries(value);
-  if (entries.length > maxKeys) return null;
-  const result = {};
-  for (const [key, raw] of entries) {
-    if (!/^[A-Za-z][A-Za-z0-9_]{0,40}$/.test(key) || typeof raw !== "string" || raw.length > maxValueLength) return null;
-    result[key] = raw.trim();
-  }
-  return result;
-};
-
-router.post("/assessment/submit", async (req, res, next) => {
-  try {
-    const phase = req.body?.phase ?? SURVEY_PHASES.PRE;
-    if (!validPhase(phase)) return res.status(400).json({ message: "Đợt khảo sát không hợp lệ." });
-    const profile = cleanJsonObject(req.body?.profile, 12, 100);
-    const openAnswers = cleanJsonObject(req.body?.openAnswers, 6, 2000);
-    if (profile === null || openAnswers === null) return res.status(400).json({ message: "Thông tin khảo sát không hợp lệ." });
-    let scores;
-    try {
-      const includeDg = phase === SURVEY_PHASES.POST && profile.studyGroup === "Nhóm thực nghiệm";
-      scores = scoreSurvey(phase, req.body?.answers, includeDg);
-    } catch (error) {
-      return res.status(400).json({ message: error.message });
-    }
-    const id = randomUUID();
-    const answers = req.body.answers.map(({ questionId, score }) => ({ questionId, score }));
-    const note = phase === SURVEY_PHASES.POST
-      ? "Phiếu sau thực nghiệm · phục vụ nghiên cứu, không phải chẩn đoán"
-      : "Phiếu trước thực nghiệm · phục vụ nghiên cứu, không phải chẩn đoán";
-    const client = await pool.connect();
-    try {
-      await client.query("BEGIN");
-      const claim = await client.query(
-        `INSERT INTO pop_assessment_phase_claims (user_id, phase)
-         VALUES ($1, $2)
-         ON CONFLICT (user_id, phase) DO NOTHING
-         RETURNING phase`,
-        [req.user.id, phase]
-      );
-      if (claim.rowCount === 0) {
-        await client.query("ROLLBACK");
-        return res.status(409).json({ message: phase === SURVEY_PHASES.PRE
-          ? "Bạn đã hoàn thành phiếu trước thực nghiệm. Mỗi phiếu chỉ được làm một lần."
-          : "Bạn đã hoàn thành phiếu sau thực nghiệm. Mỗi phiếu chỉ được làm một lần." });
-      }
-      const inserted = await client.query(
-        `INSERT INTO pop_assessment_results (id, user_id, phase, answers, scores, profile, open_answers, note)
-         VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6::jsonb, $7::jsonb, $8)
-         RETURNING id, completed_at, phase, scores, profile, open_answers, note`,
-        [id, req.user.id, phase, JSON.stringify(answers), JSON.stringify(scores), JSON.stringify(profile), JSON.stringify(openAnswers), note]
-      );
-      await client.query("COMMIT");
-      const row = inserted.rows[0];
-      return res.status(201).json({
-        id: row.id, completedAt: row.completed_at.toISOString(), phase: row.phase,
-        scores: row.scores, profile: row.profile, openAnswers: row.open_answers, note: row.note
-      });
-    } catch (error) {
-      await client.query("ROLLBACK").catch(() => {});
-      throw error;
-    } finally {
-      client.release();
-    }
-  } catch (error) {
-    return next(error);
-  }
-});
-
-router.get("/assessment/history", async (req, res, next) => {
-  try {
-    const result = await query(
-      `SELECT id, completed_at, phase, scores, profile, open_answers, note
-         FROM pop_assessment_results
-        WHERE user_id = $1
-        ORDER BY completed_at DESC
-        LIMIT 100`,
-      [req.user.id]
-    );
-    return res.json(result.rows.map((row) => ({
-      id: row.id, completedAt: row.completed_at.toISOString(), phase: row.phase ?? SURVEY_PHASES.PRE,
-      scores: row.scores, profile: row.profile ?? {}, openAnswers: row.open_answers ?? {}, note: row.note
-    })));
-  } catch (error) {
-    return next(error);
-  }
-});
 
 router.get("/plan", async (req, res, next) => {
   try {
@@ -322,7 +231,7 @@ router.get("/progress/summary", async (req, res, next) => {
     } catch {
       return res.status(400).json({ message: "timeZone không hợp lệ." });
     }
-    const [journalResult, focusResult, planResult, assessmentResult, activityResult, focusStreakResult] = await Promise.all([
+    const [journalResult, focusResult, planResult, activityResult, focusStreakResult] = await Promise.all([
       query(
         `SELECT COALESCE(ROUND(AVG(estimated_short_video_minutes)), 0)::int AS avg_video
            FROM pop_journals
@@ -340,13 +249,6 @@ router.get("/progress/summary", async (req, res, next) => {
         [req.user.id, days, endDate, timeZone]
       ),
       query("SELECT plan FROM pop_personal_plans WHERE user_id = $1", [req.user.id]),
-      query(
-        `SELECT scores FROM pop_assessment_results
-          WHERE user_id = $1
-            AND (completed_at AT TIME ZONE $4)::date BETWEEN ($3::date - ($2::int - 1)) AND $3::date
-          ORDER BY completed_at DESC LIMIT 1`,
-        [req.user.id, days, endDate, timeZone]
-      ),
       query(
         `SELECT activity_date::text FROM (
            SELECT entry_date AS activity_date FROM pop_journals WHERE user_id = $1
@@ -382,10 +284,6 @@ router.get("/progress/summary", async (req, res, next) => {
 
     const highlights = [];
     if (focus.completed_count > 0) highlights.push(`Bạn đã hoàn thành ${focus.completed_count} phiên tập trung trong ${days} ngày.`);
-    if (assessmentResult.rowCount) {
-      const scores = assessmentResult.rows[0].scores;
-      highlights.push(`Đánh giá gần nhất: VN ${scores.VN}/5, PT ${scores.PT}/5, PB ${scores.PB}/5, TT ${scores.TT}/5.`);
-    }
     if (streak > 0) highlights.push(`Chuỗi hoạt động hiện tại: ${streak} ngày.`);
     if (focusStreak > 0) highlights.push(`Streak tập trung ${FOCUS_STREAK_MINUTES} phút: ${focusStreak} ngày liên tiếp.`);
 
@@ -396,7 +294,7 @@ router.get("/progress/summary", async (req, res, next) => {
     if (Number(focus.avg_rating) > 0 && Number(focus.avg_rating) < 3) {
       areasToAdjust.push("Thử rút ngắn phiên tập trung để nhịp làm việc phù hợp hơn.");
     }
-    if (areasToAdjust.length === 0 && focus.completed_count === 0 && Number(avgVideo) === 0 && !assessmentResult.rowCount) {
+    if (areasToAdjust.length === 0 && focus.completed_count === 0 && Number(avgVideo) === 0) {
       areasToAdjust.push("Chưa có đủ hoạt động trong giai đoạn này để đưa ra gợi ý cá nhân hóa.");
     }
 

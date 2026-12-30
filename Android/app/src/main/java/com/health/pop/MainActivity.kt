@@ -39,7 +39,6 @@ import com.health.pop.core.tracker.UsageTrackerService
 import com.health.pop.core.tracker.UsageTrackerWorker
 import com.health.pop.data.repository.AIRepository
 import com.health.pop.data.repository.AppUpdateRepository
-import com.health.pop.data.repository.AssessmentRepository
 import com.health.pop.data.repository.AuthRepository
 import com.health.pop.data.repository.ClassroomRepository
 import com.health.pop.data.repository.FocusRepository
@@ -124,7 +123,6 @@ class MainActivity : ComponentActivity() {
 
         val tokenManager = TokenManager(this)
         val authRepository = AuthRepository(tokenManager)
-        val assessmentRepository = AssessmentRepository(tokenManager)
         val planRepository = PlanRepository(tokenManager)
         focusRepository = FocusRepository(tokenManager)
         appUpdateRepository = AppUpdateRepository(tokenManager)
@@ -218,7 +216,6 @@ class MainActivity : ComponentActivity() {
                         AppNavHost(
                             navController = navController,
                             authRepository = authRepository,
-                            assessmentRepository = assessmentRepository,
                             planRepository = planRepository,
                             focusRepository = focusRepository,
                             journalRepository = journalRepository,

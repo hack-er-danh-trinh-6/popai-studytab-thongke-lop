@@ -75,22 +75,17 @@ private val tourPages = listOf(
     ),
     TourPage(
         icon = Icons.Rounded.Checklist,
-        title = "Bắt đầu chỉ với 3 bước",
+        title = "Bắt đầu chỉ với 2 bước",
         body = "Bạn không cần làm hết trong một lần. Đi theo thứ tự này là dễ nhất:",
         rows = listOf(
             TourRow(
-                Icons.Rounded.Psychology,
-                "1. Tự đánh giá",
-                "Làm bài 20 câu ở thẻ “Hiểu thêm về sự chú ý” trên màn Hôm nay để biết mức xao nhãng hiện tại của mình."
-            ),
-            TourRow(
                 Icons.Rounded.Checklist,
-                "2. Lập kế hoạch",
+                "1. Lập kế hoạch",
                 "Đặt giới hạn phút lướt video, khung giờ cần tập trung và vài việc nhỏ cần làm."
             ),
             TourRow(
                 Icons.Rounded.Timer,
-                "3. Tập trung & ghi nhật ký",
+                "2. Tập trung & ghi nhật ký",
                 "Bấm giờ một phiên học ngắn, cuối ngày ghi nhật ký trong 3 phút."
             )
         )

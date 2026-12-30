@@ -13,7 +13,6 @@ Aiven xác nhận `sslmode=require` bật mã hóa TLS nhưng không xác minh c
 ## API
 
 - `POST /api/mobile/v1/auth/register`, `POST /auth/login`, `POST /auth/refresh`, `GET /auth/me`, `POST /auth/logout`
-- `POST /assessment/submit`, `GET /assessment/history`
 - `GET /plan`, `POST /plan`
 - `POST /focus/session`
 - `POST /journal`, `GET /journal/today`

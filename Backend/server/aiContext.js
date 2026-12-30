@@ -25,7 +25,7 @@ export function todayInTimeZone(timeZone, now = new Date()) {
 export async function loadActivityContext(userId, timeZone) {
   const endIso = todayInTimeZone(timeZone);
   const days = ACTIVITY_WINDOW_DAYS;
-  const [journal, focus, plan, assessment] = await Promise.all([
+  const [journal, focus, plan] = await Promise.all([
     query(
       `SELECT COUNT(*)::int AS journal_days,
               COALESCE(ROUND(AVG(estimated_short_video_minutes)), 0)::int AS avg_video
@@ -43,17 +43,11 @@ export async function loadActivityContext(userId, timeZone) {
           AND (created_at AT TIME ZONE $4)::date BETWEEN ($3::date - ($2::int - 1)) AND $3::date`,
       [userId, days, endIso, timeZone]
     ),
-    query("SELECT plan FROM pop_personal_plans WHERE user_id = $1", [userId]),
-    query(
-      `SELECT scores FROM pop_assessment_results
-        WHERE user_id = $1 ORDER BY completed_at DESC LIMIT 1`,
-      [userId]
-    )
+    query("SELECT plan FROM pop_personal_plans WHERE user_id = $1", [userId])
   ]);
 
   const [year, month, day] = endIso.split("-");
   const planRow = plan.rows[0]?.plan;
-  const scores = assessment.rows[0]?.scores;
   return {
     days,
     endDate: formatJournalDate(`${year}-${month}-${day}`),
@@ -68,8 +62,7 @@ export async function loadActivityContext(userId, timeZone) {
       trackedPlatforms: Array.isArray(planRow.trackedPlatforms) ? planRow.trackedPlatforms : [],
       sessionDurationMinutes: planRow.sessionDurationMinutes,
       targetDays: planRow.targetDays
-    } : null,
-    assessment: scores ? { VN: scores.VN, PT: scores.PT, PB: scores.PB, TT: scores.TT } : null
+    } : null
   };
 }
 

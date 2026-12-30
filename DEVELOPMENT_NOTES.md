@@ -87,3 +87,8 @@ Khi bấm **Bắt đầu/Tiếp tục** ở tab Tập trung (`FocusSessionState.
 - Backend: migration `013_phone_otp.sql`, logic thuần `server/phoneOtpDomain.js` (+ test), client Zalo `server/zaloBot.js`, route `server/routes/phoneOtp.js` (mount `/api/mobile/v1/phone-otp/*` và webhook `/api/zalo/webhook`). Chi tiết trong `Backend/README.md`.
 - Luồng: app gọi `POST /phone-otp/link-code` (cần token học sinh) nhận mã 8 ký tự → học sinh nhắn `/lienket <mã>` cho bot Zalo → webhook lưu `pop_zalo_chats` (phone + user_id) và gửi OTP 6 số về chat đó → học sinh nhập OTP vào app qua `POST /phone-otp/verify`. Migration `014_phone_link_account.sql`.
 - Chưa thêm màn hình Android cho nhập số điện thoại/OTP (mới có API backend).
+
+## Đã xóa khảo sát trước/sau thực nghiệm
+
+- Android: xoá màn tự đánh giá/khảo sát (`ui/prevention/`), repository/DTO/model/usecase liên quan, thẻ trên màn Hôm nay và bước "Tự đánh giá" trong hướng dẫn.
+- Backend: xoá route `POST /assessment/submit`, `GET /assessment/history`, `GET /classes/:classId/assessment-analytics`, `GET /api/admin/v1/stats/surveys`, tab "Khảo sát" ở trang giáo viên và sysadmin; bỏ dữ liệu đánh giá khỏi ngữ cảnh POP-AI và tổng hợp tiến độ. Bảng dữ liệu cũ giữ nguyên, không xoá.
